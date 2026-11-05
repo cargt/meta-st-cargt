@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cargt WebKit kiosk</title>
+<style>
+  /* Sized for the 720x1280 portrait panel. Every animation moves with
+     transform or opacity only, so the GPU compositor draws it without a
+     repaint; that keeps it at the panel rate on the STM32MP2. */
+  :root {
+    --kaitoke: #004437;
+    --kaitoke-deep: #002a22;
+    --mint: #52c9a0;
+    --mist: #f7f9fa;
+    --mist-dim: rgba(247, 249, 250, 0.68);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--kaitoke-deep); color: var(--mist);
+    font-family: "DejaVu Sans", sans-serif; -webkit-user-select: none; user-select: none; }
+  .stage { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; padding: 48px 40px 190px; gap: 24px; }
+  .glow { position: absolute; inset: -20%; background: radial-gradient(circle at 50% 35%, rgba(82, 201, 160, 0.35), transparent 55%);
+    animation: breathe 6s ease-in-out infinite; will-change: opacity; pointer-events: none; }
+  @keyframes breathe { 50% { opacity: 0.35; } }
+  .logo { width: 360px; max-width: 80%; animation: float 7s ease-in-out infinite; will-change: transform; position: relative; }
+  @keyframes float { 50% { transform: translateY(-10px); } }
+  h1 { margin: 0; font-size: 38px; font-weight: 700; letter-spacing: 0.01em; text-align: center; position: relative; }
+  .sub { margin: -12px 0 0; font-size: 22px; color: var(--mist-dim); text-align: center; position: relative; }
+  .orbit { position: relative; width: 360px; height: 360px; flex: none; }
+  .ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid rgba(82, 201, 160, 0.45); will-change: transform; }
+  .ring.r1 { animation: spin 14s linear infinite; }
+  .ring.r2 { inset: 44px; border-color: rgba(247, 249, 250, 0.35); border-style: dashed; animation: spin 9s linear infinite reverse; }
+  .ring.r3 { inset: 94px; border-color: rgba(82, 201, 160, 0.7); animation: spin 5s linear infinite; }
+  .ring::after { content: ""; position: absolute; top: -9px; left: calc(50% - 9px); width: 18px; height: 18px; border-radius: 50%;
+    background: var(--mint); box-shadow: 0 0 18px var(--mint); }
+  .ring.r2::after { background: var(--mist); box-shadow: 0 0 14px var(--mist); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .core { position: absolute; inset: 128px; border-radius: 50%; background: radial-gradient(circle, var(--mint), var(--kaitoke) 70%);
+    animation: pulse 2.4s ease-in-out infinite; will-change: transform; }
+  @keyframes pulse { 50% { transform: scale(0.86); } }
+  .waves { position: relative; width: 640px; max-width: 100%; height: 190px; border-radius: 18px; overflow: hidden; flex: none;
+    background: var(--kaitoke); border: 1px solid rgba(82, 201, 160, 0.4); }
+  .waves canvas { width: 100%; height: 100%; display: block; }
+  .waves .label { position: absolute; left: 16px; bottom: 12px; font-size: 16px; color: var(--mist-dim); }
+  .ticker { width: 640px; max-width: 100%; overflow: hidden; flex: none; border-top: 1px solid rgba(247, 249, 250, 0.15);
+    border-bottom: 1px solid rgba(247, 249, 250, 0.15); padding: 10px 0; position: relative; }
+  .ticker-track { display: flex; gap: 48px; width: max-content; animation: slide 22s linear infinite; will-change: transform; }
+  .ticker-track span { font-size: 20px; color: var(--mist-dim); white-space: nowrap; }
+  @keyframes slide { to { transform: translateX(-50%); } }
+  .footer { position: fixed; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; gap: 12px;
+    padding: 20px 40px 28px; background: linear-gradient(to top, var(--kaitoke-deep) 70%, transparent); }
+  .visit { position: relative; display: inline-flex; align-items: center; gap: 14px; padding: 22px 44px;
+    font-size: 30px; font-weight: 700; color: var(--kaitoke-deep); background: var(--mist); border: 0; border-radius: 999px;
+    font-family: inherit; }
+  .visit:active { transform: scale(0.97); }
+  .status { position: relative; font-size: 16px; color: var(--mist-dim); font-variant-numeric: tabular-nums; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+
+  /* External site in a frame, so a visitor can always get back. */
+  .viewer { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--mist); }
+  .viewer[hidden] { display: none; }
+  .bar { flex: none; display: flex; align-items: center; gap: 16px; padding: 14px 20px; background: var(--kaitoke); }
+  .back { font-family: inherit; font-size: 26px; font-weight: 700; color: var(--kaitoke-deep); background: var(--mist);
+    border: 0; border-radius: 999px; padding: 14px 28px; }
+  .where { font-size: 18px; color: var(--mist-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+</style>
+</head>
+<body>
+<main class="stage">
+  <div class="glow"></div>
+  <img class="logo" src="cargt-logo.png" alt="Cargt">
+  <h1>WPE WebKit on STM32MP2</h1>
+  <p class="sub">A local page, drawn by the GPU</p>
+  <div class="orbit" aria-hidden="true">
+    <div class="ring r1"></div>
+    <div class="ring r2"></div>
+    <div class="ring r3"></div>
+    <div class="core"></div>
+  </div>
+  <div class="waves">
+    <canvas id="gl" width="640" height="190"></canvas>
+    <span class="label" id="gl-label">WebGL</span>
+  </div>
+  <div class="ticker" aria-hidden="true">
+    <div class="ticker-track">
+      <span>STM32MP257F · Cortex-A35</span><span>GC8000UL GPU</span><span>Weston + cog</span><span>WPE WebKit</span><span>RAUC A/B updates</span>
+      <span>STM32MP257F · Cortex-A35</span><span>GC8000UL GPU</span><span>Weston + cog</span><span>WPE WebKit</span><span>RAUC A/B updates</span>
+    </div>
+  </div>
+</main>
+<div class="footer">
+  <button class="visit" id="visit" type="button">Visit cargt.com</button>
+  <div class="status" id="status">Starting</div>
+</div>
+
+<div class="viewer" id="viewer" hidden>
+  <div class="bar">
+    <button class="back" id="back" type="button">Back to demo</button>
+    <span class="where">www.cargt.com</span>
+  </div>
+  <iframe id="frame" title="cargt.com"></iframe>
+</div>
+
+<script>
+  // Opens the external site in the frame and returns to the demo after
+  // five minutes, so an unattended kiosk always comes back.
+  const SITE = 'https://www.cargt.com/';
+  const RETURN_MS = 5 * 60 * 1000;
+  const viewer = document.getElementById('viewer');
+  const frame = document.getElementById('frame');
+  let returnTimer = 0;
+  function closeSite() {
+    clearTimeout(returnTimer);
+    viewer.hidden = true;
+    frame.src = 'about:blank';
+  }
+  document.getElementById('visit').addEventListener('click', () => {
+    frame.src = SITE;
+    viewer.hidden = false;
+    clearTimeout(returnTimer);
+    returnTimer = setTimeout(closeSite, RETURN_MS);
+  });
+  document.getElementById('back').addEventListener('click', closeSite);
+
+  // WebGL waves; hidden if WebGL isn't available.
+  (function () {
+    const c = document.getElementById('gl');
+    const gl = c.getContext('webgl');
+    if (!gl) { c.parentNode.hidden = true; return; }
+    const vs = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+    const fs = 'precision mediump float;uniform float t;uniform vec2 r;' +
+      'void main(){vec2 u=gl_FragCoord.xy/r;float a=0.;' +
+      'for(int i=0;i<4;i++){float f=float(i);float y=.5+.18*sin(u.x*(4.+f*1.7)+t*(1.1+f*.35)+f*1.3);' +
+      'a+=.012/abs(u.y-y);}' +
+      'vec3 base=mix(vec3(0.,.165,.133),vec3(0.,.267,.216),u.y);' +
+      'gl_FragColor=vec4(base+a*vec3(.32,.79,.63),1.);}';
+    function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; }
+    const pr = gl.createProgram();
+    gl.attachShader(pr, sh(gl.VERTEX_SHADER, vs));
+    gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(pr);
+    gl.useProgram(pr);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(pr, 'p');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const ut = gl.getUniformLocation(pr, 't');
+    const ur = gl.getUniformLocation(pr, 'r');
+    function draw(ms) {
+      if (viewer.hidden) {
+        gl.uniform1f(ut, ms / 1000);
+        gl.uniform2f(ur, c.width, c.height);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+      requestAnimationFrame(draw);
+    }
+    requestAnimationFrame(draw);
+  })();
+
+  // Frame-rate and clock line; also logged to the journal (cog writes
+  // console messages to stdout) so fps can be read remotely.
+  (function () {
+    const out = document.getElementById('status');
+    let n = 0;
+    let t0 = performance.now();
+    function tick(t) {
+      n++;
+      if (t - t0 >= 2000) {
+        const fps = (n * 1000) / (t - t0);
+        const now = new Date();
+        out.textContent = fps.toFixed(0) + ' fps · ' + now.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+        console.log('KIOSK FPS ' + fps.toFixed(1));
+        n = 0;
+        t0 = t;
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  })();
+</script>
+</body>
+</html>
