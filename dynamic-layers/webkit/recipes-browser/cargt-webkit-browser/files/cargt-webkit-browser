@@ -1,0 +1,14 @@
+#!/bin/sh
+# Opens a page with WPE WebKit in a maximized Weston window.
+# usage: cargt-webkit-browser [URL]   (default: https://www.cargt.com/)
+#
+# Uses MiniBrowser where WebKit is built with it, otherwise cog. The i.MX 95
+# needs MiniBrowser: cog's Wayland platform needs
+# eglCreateWaylandBufferFromImageWL, which its Mali driver doesn't have.
+url=${1:-https://www.cargt.com/}
+minibrowser=/usr/libexec/wpe-webkit-2.0/MiniBrowser
+
+if [ -x "$minibrowser" ]; then
+    exec "$minibrowser" --maximized "$url"
+fi
+COG_PLATFORM_WL_VIEW_MAXIMIZE=1 exec cog -P wl "$url"
