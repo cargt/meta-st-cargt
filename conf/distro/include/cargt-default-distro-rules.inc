@@ -49,7 +49,9 @@ INITRD_IMAGE ?= "${@bb.utils.contains('COMBINED_FEATURES', 'autoresize', 'st-ima
 BUILDCFG_VARS += "DISTRO_CODENAME"
 BUILDCFG_VARS += "${@'ACCEPT_EULA_' + d.getVar('MACHINE')}"
 BUILDCFG_VARS += "GCCVERSION"
+BUILDCFG_VARS += "GCCPIE"
 BUILDCFG_VARS += "PREFERRED_PROVIDER_virtual/kernel"
+BUILDCFG_VARS += "${@bb.utils.contains('MACHINE_FEATURES', 'm33td', 'TFM_PROFILE', '', d)}"
 
 #--------------------------
 # Configure build info file for rootfs availability
@@ -59,3 +61,9 @@ DISTRO_EXTRA_RDEPENDS:append = " build-info-openstlinux "
 IMAGE_BUILDINFO_FILE ?= "${sysconfdir}/build"
 # Avoid conflict with image-buildinfo class that may feed same file on rootfs
 INHERIT:remove = "${@bb.utils.contains('DISTRO_EXTRA_RDEPENDS', 'build-info-openstlinux', 'image-buildinfo', '', d)}"
+
+# =========================================================================
+# IMAGE addons
+# =========================================================================
+# INITRD addons to image
+DISTRO_EXTRA_RRECOMMENDS:append = " ${@bb.utils.contains('COMBINED_FEATURES', 'initrd', '${INITRD_PACKAGE}', '', d)} "
