@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cargt <tim.carney@cargt.com>
+Date: Fri, 13 Nov 2026 11:44:06 -0600
+Subject: [PATCH] PCI: stm32: use gpiod_set_value_cansleep() for reset GPIO
+
+stm32_pcie_assert_perst()/deassert_perst() use gpiod_set_value(), which
+gpiolib only permits on GPIO chips that cannot sleep. On boards where
+the PERST# GPIO is provided by an I2C-backed GPIO expander (e.g.
+pca9555), every access blocks on an I2C transaction, so the chip is
+marked can_sleep and this trips WARN_ON(chip->can_sleep) in
+gpiod_set_value() (gpiolib.c) on every probe:
+
+  WARNING: CPU: 1 PID: 440 at drivers/gpio/gpiolib.c:3309 gpiod_set_value+0x40/0xa4
+  (seen on 6.6 from stm32_pcie_start_link)
+
+Both helpers already msleep() and are only called from probe, remove
+and the noirq PM callbacks, never from atomic context, so
+switch to the sleeping-safe variant.
+
+Signed-off-by: Cargt <tim.carney@cargt.com>
+Upstream-Status: Pending
+---
+ drivers/pci/controller/dwc/pcie-stm32.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/pci/controller/dwc/pcie-stm32.c b/drivers/pci/controller/dwc/pcie-stm32.c
+index cc8fabdfe..98d418e45 100644
+--- a/drivers/pci/controller/dwc/pcie-stm32.c
++++ b/drivers/pci/controller/dwc/pcie-stm32.c
+@@ -37,7 +37,7 @@ static void stm32_pcie_deassert_perst(struct stm32_pcie *stm32_pcie)
+ {
+ 	if (stm32_pcie->perst_gpio) {
+ 		msleep(PCIE_T_PVPERL_MS);
+-		gpiod_set_value(stm32_pcie->perst_gpio, 0);
++		gpiod_set_value_cansleep(stm32_pcie->perst_gpio, 0);
+ 	}
+ 
+ 	msleep(PCIE_RESET_CONFIG_WAIT_MS);
+@@ -45,7 +45,7 @@ static void stm32_pcie_deassert_perst(struct stm32_pcie *stm32_pcie)
+ 
+ static void stm32_pcie_assert_perst(struct stm32_pcie *stm32_pcie)
+ {
+-	gpiod_set_value(stm32_pcie->perst_gpio, 1);
++	gpiod_set_value_cansleep(stm32_pcie->perst_gpio, 1);
+ }
+ 
+ static int stm32_pcie_start_link(struct dw_pcie *pci)
+-- 
+2.34.1
+
