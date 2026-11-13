@@ -13,7 +13,6 @@ SRC_URI = "git://github.com/nxp-imx/imx-firmware.git;protocol=https;branch=${SRC
 SRCBRANCH = "lf-6.6.52_2.2.0"
 SRCREV = "2978f3c88d6bcc5695a7b45f1936f18d31eebfa8"
 
-S = "${WORKDIR}/git"
 
 inherit allarch
 

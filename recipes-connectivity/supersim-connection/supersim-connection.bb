@@ -3,13 +3,13 @@ LICENSE = "CLOSED"
 
 SRC_URI = "file://supersim.nmconnection"
 
-S = "${WORKDIR}"
+S = "${UNPACKDIR}"
 
 RDEPENDS:${PN} = "networkmanager"
 
 do_install() {
     install -d ${D}${sysconfdir}/NetworkManager/system-connections
-    install -m 0600 ${WORKDIR}/supersim.nmconnection ${D}${sysconfdir}/NetworkManager/system-connections/supersim.nmconnection
+    install -m 0600 ${UNPACKDIR}/supersim.nmconnection ${D}${sysconfdir}/NetworkManager/system-connections/supersim.nmconnection
 }
 
 FILES:${PN} += "${sysconfdir}/NetworkManager/system-connections/supersim.nmconnection"

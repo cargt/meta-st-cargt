@@ -18,7 +18,7 @@ IMAGE_FEATURES += "\
     hwcodecs            \
     tools-profile       \
     eclipse-debug       \
-    debug-tweaks        \
+    allow-empty-password allow-root-login empty-root-password post-install-logging \
     tools-debug         \
     tools-sdk           \
     "
@@ -68,7 +68,6 @@ CORE_IMAGE_EXTRA_INSTALL += " \
     packagegroup-core-tools-debug \
     packagegroup-core-tools-profile \
     packagegroup-core-buildessential \
-    ${@bb.utils.contains('MACHINE_FEATURES', '00378', 'cc33xx-firmware','', d)} \
     ${@bb.utils.contains('MACHINE_FEATURES', '00395', 'kernel-module-nxp-wlan nxp-wlan-firmware-nxp-common nxp-wlan-firmware-nxpiw610-sdio','', d)} \
     ${@bb.utils.contains('COMBINED_FEATURES', 'rauc', 'rauc rauc-conf fwu-gen-metadata-v2 u-boot-tools-stm32mp cargt-device-symlinks','', d)} \
     "

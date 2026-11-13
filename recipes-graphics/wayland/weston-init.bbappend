@@ -38,8 +38,8 @@ SRC_URI += " \
 # Cargt look.
 do_install:append() {
     for t in dark light; do
-        install -Dm 0644 ${WORKDIR}/cargt-logo-$t-480.png ${D}${datadir}/weston/backgrounds/cargt-background-$t.png
-        install -Dm 0644 ${WORKDIR}/cargt-background-$t-small.png ${D}${datadir}/weston/backgrounds/cargt-background-$t-small.png
+        install -Dm 0644 ${UNPACKDIR}/cargt-logo-$t-480.png ${D}${datadir}/weston/backgrounds/cargt-background-$t.png
+        install -Dm 0644 ${UNPACKDIR}/cargt-background-$t-small.png ${D}${datadir}/weston/backgrounds/cargt-background-$t-small.png
     done
     ini=${D}${sysconfdir}/xdg/weston/weston.ini
     sed -i -e 's|^background-image=.*|background-image=${datadir}/weston/backgrounds/cargt-background-${CARGT_WESTON_THEME}.png|' \
@@ -69,9 +69,9 @@ do_install:append() {
 # /run/cargt-weston when it finds the display, with an env file that the
 # user weston.service drop-in reads to point XDG_CONFIG_HOME there.
 do_install:append() {
-    install -Dm 0755 ${WORKDIR}/cargt-weston-spi-panel ${D}${libexecdir}/cargt-weston-spi-panel
-    install -Dm 0644 ${WORKDIR}/cargt-weston-spi-panel.service ${D}${systemd_system_unitdir}/cargt-weston-spi-panel.service
-    install -Dm 0644 ${WORKDIR}/cargt-spi-panel.conf ${D}${systemd_user_unitdir}/weston.service.d/cargt-spi-panel.conf
+    install -Dm 0755 ${UNPACKDIR}/cargt-weston-spi-panel ${D}${libexecdir}/cargt-weston-spi-panel
+    install -Dm 0644 ${UNPACKDIR}/cargt-weston-spi-panel.service ${D}${systemd_system_unitdir}/cargt-weston-spi-panel.service
+    install -Dm 0644 ${UNPACKDIR}/cargt-spi-panel.conf ${D}${systemd_user_unitdir}/weston.service.d/cargt-spi-panel.conf
 }
 SYSTEMD_SERVICE:${PN} += "cargt-weston-spi-panel.service"
 FILES:${PN} += " \

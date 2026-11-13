@@ -11,7 +11,6 @@ FILESEXTRAPATHS:prepend := "${THISDIR}/files:"
 CARGT_SPLASH_THEME ?= "light"
 
 SRC_URI += " \
-    file://0001-psplash-drm-add-angle-to-turn-the-image-with-the-pan.patch \
     file://cargt-logo-light-480.png \
     file://cargt-logo-light-200.png \
     file://cargt-logo-dark-480.png \
@@ -29,18 +28,18 @@ PR = "r1"
 do_install:append() {
     for t in light dark; do
         for s in 480 200; do
-            install -m 0644 ${WORKDIR}/cargt-logo-$t-$s.png ${D}${datadir}/splashscreen/
+            install -m 0644 ${UNPACKDIR}/cargt-logo-$t-$s.png ${D}${datadir}/splashscreen/
         done
     done
-    install -Dm 0755 ${WORKDIR}/cargt-psplash-drm-start ${D}${libexecdir}/psplash/cargt-psplash-drm-start
+    install -Dm 0755 ${UNPACKDIR}/cargt-psplash-drm-start ${D}${libexecdir}/psplash/cargt-psplash-drm-start
 
     install -d ${D}${sysconfdir}/default
     echo "CARGT_SPLASH_THEME=${CARGT_SPLASH_THEME}" > ${D}${sysconfdir}/default/psplash
 
     if ${@bb.utils.contains('DISTRO_FEATURES', 'systemd', 'true', 'false', d)}; then
-        install -Dm 0644 ${WORKDIR}/zz-cargt.conf \
+        install -Dm 0644 ${UNPACKDIR}/zz-cargt.conf \
             ${D}${systemd_system_unitdir}/psplash-drm-start.service.d/zz-cargt.conf
-        install -Dm 0644 ${WORKDIR}/cargt-psplash.conf ${D}${nonarch_libdir}/tmpfiles.d/cargt-psplash.conf
+        install -Dm 0644 ${UNPACKDIR}/cargt-psplash.conf ${D}${nonarch_libdir}/tmpfiles.d/cargt-psplash.conf
     fi
 }
 

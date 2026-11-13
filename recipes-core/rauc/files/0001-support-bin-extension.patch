@@ -13,6 +13,7 @@ Forward-ported to RAUC 1.15.2 by Cargt: the old updatepairs[] table is
 gone; the file-extension -> image-type mapping now lives in
 ext_type_map[], and manifest parsing (both bundle creation and install)
 fails outright on an unmapped extension when no 'type=' is set.
+Upstream-Status: Inappropriate [STM32MP RAUC raw slot naming]
 ---
  src/update_handler.c | 1 +
  1 file changed, 1 insertion(+)

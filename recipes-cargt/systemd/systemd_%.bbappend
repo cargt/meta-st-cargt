@@ -11,8 +11,8 @@ do_install:append () {
     install -d ${D}${sysconfdir}/systemd/network
 
     # Configure the can networks    
-    install -Dm 0644 ${WORKDIR}/80-can0.network ${D}${sysconfdir}/systemd/network/    
-    install -Dm 0644 ${WORKDIR}/81-can1.network ${D}${sysconfdir}/systemd/network/    
+    install -Dm 0644 ${UNPACKDIR}/80-can0.network ${D}${sysconfdir}/systemd/network/    
+    install -Dm 0644 ${UNPACKDIR}/81-can1.network ${D}${sysconfdir}/systemd/network/    
 
 }
 

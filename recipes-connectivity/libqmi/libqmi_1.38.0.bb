@@ -15,7 +15,6 @@ inherit meson pkgconfig bash-completion gobject-introspection upstream-version-i
 SRCREV = "e3d79ed3f7fdc6a7fa8b374860b1c23a8f172812"
 SRC_URI = "git://gitlab.freedesktop.org/mobile-broadband/libqmi.git;protocol=https;branch=qmi-1-38"
 
-S = "${WORKDIR}/git"
 
 
 PACKAGECONFIG ??= "udev mbim"

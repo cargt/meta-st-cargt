@@ -11,7 +11,7 @@ SRC_URI = "file://cargt-device-symlinks.sh \
            file://cargt-device-symlinks.service \
           "
 
-S = "${WORKDIR}"
+S = "${UNPACKDIR}"
 
 inherit systemd
 
@@ -19,8 +19,8 @@ SYSTEMD_SERVICE:${PN} = "cargt-device-symlinks.service"
 SYSTEMD_AUTO_ENABLE:${PN} = "enable"
 
 do_install() {
-    install -Dm 0755 ${WORKDIR}/cargt-device-symlinks.sh ${D}${libdir}/cargt/cargt-device-symlinks.sh
-    install -Dm 0644 ${WORKDIR}/cargt-device-symlinks.service ${D}${systemd_system_unitdir}/cargt-device-symlinks.service
+    install -Dm 0755 ${UNPACKDIR}/cargt-device-symlinks.sh ${D}${libdir}/cargt/cargt-device-symlinks.sh
+    install -Dm 0644 ${UNPACKDIR}/cargt-device-symlinks.service ${D}${systemd_system_unitdir}/cargt-device-symlinks.service
 }
 
 FILES:${PN} += "${libdir}/cargt ${systemd_system_unitdir}/cargt-device-symlinks.service"

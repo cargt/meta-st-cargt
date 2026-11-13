@@ -20,7 +20,7 @@ SRC_URI:append = "${@bb.utils.contains('DISTRO_FEATURES', 'networkmanager', ' fi
 do_install:append () {
     if ${@bb.utils.contains('DISTRO_FEATURES', 'networkmanager', 'true', 'false', d)}; then
         install -d ${D}${nonarch_libdir}/systemd/system-preset
-        install -m 0644 ${WORKDIR}/00-cargt-disable-networkd.preset ${D}${nonarch_libdir}/systemd/system-preset/00-cargt-disable-networkd.preset
+        install -m 0644 ${UNPACKDIR}/00-cargt-disable-networkd.preset ${D}${nonarch_libdir}/systemd/system-preset/00-cargt-disable-networkd.preset
     fi
 }
 

@@ -7,7 +7,7 @@ SRC_URI:append = "${@bb.utils.contains('COMBINED_FEATURES', 'rauc', ' file://car
 
 do_install:append() {
     if ${@bb.utils.contains('COMBINED_FEATURES', 'rauc', 'true', 'false', d)}; then
-        install -m 0644 ${WORKDIR}/cargt-ab-partitions.ignorelist ${D}${sysconfdir}/udev/mount.ignorelist.d/
+        install -m 0644 ${UNPACKDIR}/cargt-ab-partitions.ignorelist ${D}${sysconfdir}/udev/mount.ignorelist.d/
     fi
 }
 
