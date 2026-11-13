@@ -15,3 +15,7 @@ python __anonymous() {
         if root:
             d.setVar('UBOOT_EXTLINUX_ROOT:%s' % target, root)
 }
+# ST's class lists its per-target vardeps as UBOOT_EXTLINUX:<VAR>:<target>,
+# which aren't the real variable names, so a change to the root= above would
+# reuse a cached extlinux.conf. Make the task depend on the values we set.
+do_create_multiextlinux_config[vardeps] += "CARGT_EXTLINUX_ROOT:target-emmc CARGT_EXTLINUX_ROOT:target-sdcard"
