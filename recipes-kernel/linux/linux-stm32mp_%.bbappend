@@ -1,17 +1,16 @@
 # Needed to tell Yocto to search inside this path
 FILESEXTRAPATHS:prepend := "${THISDIR}/${PN}:"
 
-KERNEL_CONFIG_FRAGMENTS:append:stm32mp2common = " ${@bb.utils.contains('MACHINE_FEATURES', '00395', '${WORKDIR}/fragments/features/${LINUX_VERSION}/cargt_00395_kernel_config_mods.config', '', d)} "
-KERNEL_CONFIG_FRAGMENTS:append:stm32mp2common = " ${@bb.utils.contains('MACHINE_FEATURES', '00378', '${WORKDIR}/fragments/features/${LINUX_VERSION}/cargt_00378_kernel_config_mods.config', '', d)} "
-KERNEL_CONFIG_FRAGMENTS:append:stm32mp2common = " ${@bb.utils.contains('MACHINE_FEATURES', '00365', '${WORKDIR}/fragments/features/${LINUX_VERSION}/cargt_00365_kernel_config_mods.config', '', d)} "
-KERNEL_CONFIG_FRAGMENTS:append:stm32mp2common = " ${@bb.utils.contains('MACHINE_FEATURES', '00393', '${WORKDIR}/fragments/features/${LINUX_VERSION}/cargt_00393_kernel_config_mods.config', '', d)} "
+KERNEL_CONFIG_FRAGMENTS:append:stm32mp2common = " ${@bb.utils.contains('MACHINE_FEATURES', '00395', '${UNPACKDIR}/fragments/features/${LINUX_VERSION}/cargt_00395_kernel_config_mods.config', '', d)} "
+KERNEL_CONFIG_FRAGMENTS:append:stm32mp2common = " ${@bb.utils.contains('MACHINE_FEATURES', '00365', '${UNPACKDIR}/fragments/features/${LINUX_VERSION}/cargt_00365_kernel_config_mods.config', '', d)} "
+KERNEL_CONFIG_FRAGMENTS:append:stm32mp2common = " ${@bb.utils.contains('MACHINE_FEATURES', '00393', '${UNPACKDIR}/fragments/features/${LINUX_VERSION}/cargt_00393_kernel_config_mods.config', '', d)} "
 
 # RAUC A/B OTA updates: dm-verity bundle verification + loop/dm/squashfs
 # support RAUC itself needs, plus the early-boot watchdog behavior change
 # rollback safety relies on. Gated on COMBINED_FEATURES "rauc" (distro
 # feature AND the A/B machines' MACHINE_FEATURES), so single-bank boards
 # built with the same distro are unaffected.
-KERNEL_CONFIG_FRAGMENTS:append = " ${@bb.utils.contains('COMBINED_FEATURES', 'rauc', '${WORKDIR}/fragments/features/${LINUX_VERSION}/cargt_rauc_kernel_config_mods.config', '', d)} "
+KERNEL_CONFIG_FRAGMENTS:append = " ${@bb.utils.contains('COMBINED_FEATURES', 'rauc', '${UNPACKDIR}/fragments/features/${LINUX_VERSION}/cargt_rauc_kernel_config_mods.config', '', d)} "
 
 # Hung-task/workqueue-stall detection: not tied to any one board's
 # MACHINE_FEATURES or to RAUC - any board with a hardware watchdog armed
@@ -19,21 +18,13 @@ KERNEL_CONFIG_FRAGMENTS:append = " ${@bb.utils.contains('COMBINED_FEATURES', 'ra
 # in-kernel deadlock (one lock held forever, everything downstream of it
 # wedged) is invisible to a watchdog that's still being fed by an
 # unaffected systemd main loop. Apply unconditionally.
-KERNEL_CONFIG_FRAGMENTS:append = " ${WORKDIR}/fragments/features/${LINUX_VERSION}/cargt_watchdog_hardening_kernel_config_mods.config "
+KERNEL_CONFIG_FRAGMENTS:append = " ${UNPACKDIR}/fragments/features/${LINUX_VERSION}/cargt_watchdog_hardening_kernel_config_mods.config "
 
-SRC_URI += "file://${LINUX_VERSION}/cargt_00378_kernel_config_mods.config;subdir=fragments/features \
-            file://${LINUX_VERSION}/cargt_00365_kernel_config_mods.config;subdir=fragments/features \
+SRC_URI += "file://${LINUX_VERSION}/cargt_00365_kernel_config_mods.config;subdir=fragments/features \
             file://${LINUX_VERSION}/cargt_00395_kernel_config_mods.config;subdir=fragments/features \
             file://${LINUX_VERSION}/cargt_00393_kernel_config_mods.config;subdir=fragments/features \
             file://${LINUX_VERSION}/cargt_rauc_kernel_config_mods.config;subdir=fragments/features \
             file://${LINUX_VERSION}/cargt_watchdog_hardening_kernel_config_mods.config;subdir=fragments/features \
-            "
-
-# 00378 SOM: CC33xx wifi/bt driver
-SRC_URI += "${@bb.utils.contains('MACHINE_FEATURES', '00378', 'file://${LINUX_VERSION}/0001-Apply-patch-for-CC33xx-Driver.patch', '', d)} \
-            ${@bb.utils.contains('MACHINE_FEATURES', '00378', 'file://${LINUX_VERSION}/0002-Fix-patch-for-Makefile-to-include-driver-CC33XX-sour.patch', '', d)} \
-            ${@bb.utils.contains('MACHINE_FEATURES', '00378', 'file://${LINUX_VERSION}/0003-Fix-crash-during-driver-initialization.-See-https-e2.patch', '', d)} \
-            ${@bb.utils.contains('MACHINE_FEATURES', '00378', 'file://${LINUX_VERSION}/0004-Initial-check-in-for-00378-support.patch', '', d)} \
             "
 
 # 00365 carrier board: display support
@@ -46,10 +37,8 @@ SRC_URI += "${@bb.utils.contains('MACHINE_FEATURES', '00365', 'file://${LINUX_VE
 SRC_URI += "${@bb.utils.contains('MACHINE_FEATURES', '00365', 'file://${LINUX_VERSION}/0009-pcie-stm32-use-cansleep-gpio-api-for-reset.patch', '', d)} \
             "
 
-# RX8111 RTC: present on both SOMs (00395 and 00378)
-SRC_URI += "${@bb.utils.contains('MACHINE_FEATURES', '00395', 'file://${LINUX_VERSION}/0007-Add-support-for-RX8111-RTC-on-00395.patch', '', d)} \
-            ${@bb.utils.contains('MACHINE_FEATURES', '00378', 'file://${LINUX_VERSION}/0007-Add-support-for-RX8111-RTC-on-00395.patch', '', d)} \
-            "
+# RX8111 RTC: 0007 dropped on 6.18, which has the same driver upstream
+# (rtc-rx8111.c, compatible "epson,rx8111", CONFIG_RTC_DRV_RX8111).
 
 # stm32-usart break_ctl pm_runtime race fix: not tied to any one board's
 # MACHINE_FEATURES - it's a generic driver correctness fix (async
@@ -86,17 +75,8 @@ SRC_URI += "file://${LINUX_VERSION}/0011-usb-typec-tcpci-unmask-fault-vbus-discn
 # race and why it wedges the whole system, not just Bluetooth.
 SRC_URI += "file://${LINUX_VERSION}/0012-bluetooth-btnxpuart-stop-ps-timer-work-before-close.patch"
 
-# stm32_usart_shutdown() has the same non-blocking-pm_runtime_get()-vs-
-# immediate-hardware-teardown pattern 0010 fixed in break_ctl(), but at a
-# different call site: it races its own deferred runtime-PM resume
-# (queued on the "pm" workqueue) against its own RX DMA channel terminate
-# a few lines later, with no lock between them. Neither 0010 nor 0012
-# touch this path - 0012 only stops btnxpuart's ps timer/work from racing
-# close(), which doesn't help once shutdown() is running and simply
-# finds the port already suspended. Found via System_hanging.log (Oops
-# in vchan_tx_submit() on a LIST_POISON dereference). Generic driver
-# correctness fix, not tied to any one board - see the patch.
-SRC_URI += "file://${LINUX_VERSION}/0013-serial-stm32-fix-pm_runtime-race-in-shutdown-vs-rx-dma.patch"
+# 0013 (stm32_usart_shutdown() pm_runtime race) dropped on 6.18: ST's driver
+# already calls the blocking pm_runtime_get_sync() there.
 
 # The 5.5" GLT0557201280IS1 panel (added by 0005) ran at 43.8 Hz from a
 # 50 MHz pixel clock; this raises it to 60 Hz on the same timing. Applies
@@ -104,7 +84,6 @@ SRC_URI += "file://${LINUX_VERSION}/0013-serial-stm32-fix-pm_runtime-race-in-shu
 SRC_URI += "${@bb.utils.contains('MACHINE_FEATURES', '00365', 'file://${LINUX_VERSION}/0014-drm-panel-ili9881c-run-GLT0557201280IS1-at-60-Hz.patch', '', d)}"
 
 SRC_URI:class-devupstream += " file://${LINUX_VERSION}/cargt_00395_kernel_config_mods.config;subdir=fragments/features \
-                               file://${LINUX_VERSION}/cargt_00378_kernel_config_mods.config;subdir=fragments/features \
                                file://${LINUX_VERSION}/cargt_00365_kernel_config_mods.config;subdir=fragments/features \
                                file://${LINUX_VERSION}/cargt_00393_kernel_config_mods.config;subdir=fragments/features \
                                file://${LINUX_VERSION}/cargt_rauc_kernel_config_mods.config;subdir=fragments/features \
