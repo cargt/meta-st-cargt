@@ -1,8 +1,7 @@
-From cd72cd06b162d818524796b16e2bbfa70b4b4df0 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Graham Taylor-Jones <graham.taylor-jones@cargt.com>
-Date: Wed, 30 Sep 2026 11:27:39 -0500
-Subject: [PATCH] stm32-rtc: align shadow-register timeout with other
- RTC syncs
+Date: Fri, 13 Nov 2026 11:46:20 -0600
+Subject: [PATCH] stm32-rtc: align shadow-register timeout with other RTC syncs
 
 0005-stm32-stgen-read-rtc-before-disabling-counter-on-suspend.patch
 fixed the silent infinite hang during poweroff by reading the RTC
@@ -21,22 +20,27 @@ same, already-proven 100ms budget for both RSF waits rather than
 an inconsistent, unusually tight one for this path only.
 
 Signed-off-by: Graham Taylor-Jones <graham.taylor-jones@cargt.com>
+
+Rebased on OP-TEE 4.8.0, where the shadow-register wait moved into
+stm32_rtc_get_time().
+Upstream-Status: Pending
 ---
  core/drivers/stm32_rtc.c | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/core/drivers/stm32_rtc.c b/core/drivers/stm32_rtc.c
-index a900b979a..5522eec2b 100644
+index 797c3c4..1b91cb6 100644
 --- a/core/drivers/stm32_rtc.c
 +++ b/core/drivers/stm32_rtc.c
-@@ -264,7 +264,7 @@
- 		/* Wait calendar registers are ready */
- 		io_clrbits32(rtc_base + RTC_ICSR, RTC_ICSR_RSF);
+@@ -666,7 +666,7 @@ static TEE_Result stm32_rtc_get_time(struct rtc *rtc __unused,
  
--		to = timeout_init_us(TIMEOUT_US_RTC_SHADOW);
-+		to = timeout_init_us(TIMEOUT_US_RTC_GENERIC);
- 		while (!(io_read32(rtc_base + RTC_ICSR) & RTC_ICSR_RSF))
- 			if (timeout_elapsed(to))
- 				break;
---
-2.43.0
+ 		if (IO_READ32_POLL_TIMEOUT(base + RTC_ICSR, icsr,
+ 					   icsr & RTC_ICSR_RSF, 0,
+-					   TIMEOUT_US_RTC_SHADOW))
++					   TIMEOUT_US_RTC_GENERIC))
+ 			panic();
+ 	}
+ 
+-- 
+2.34.1
+

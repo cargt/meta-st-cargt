@@ -1,8 +1,7 @@
-From 862ce1ef089cbb2f623b49ca060571a568dc4553 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Graham Taylor-Jones <graham.taylor-jones@cargt.com>
-Date: Wed, 30 Sep 2026 13:02:47 -0500
-Subject: [PATCH] stm32-stgen: don't panic on suspend-time RTC read
- failure
+Date: Fri, 13 Nov 2026 11:46:20 -0600
+Subject: [PATCH] stm32-stgen: don't panic on suspend-time RTC read failure
 
 This is the fix for the actual customer-reported bug: poweroff
 resets the board (IWDG) instead of powering off. Root cause,
@@ -24,18 +23,21 @@ value, and resume's drift compensation is slightly stale rather
 than exact.
 
 Signed-off-by: Graham Taylor-Jones <graham.taylor-jones@cargt.com>
+
+Rebased on OP-TEE 4.8.0 (rtc_get_time()).
+Upstream-Status: Pending
 ---
  core/drivers/counter/stm32_stgen.c | 11 ++++++++++-
  1 file changed, 10 insertions(+), 1 deletion(-)
 
 diff --git a/core/drivers/counter/stm32_stgen.c b/core/drivers/counter/stm32_stgen.c
-index 63a8b07e9..b2771061b 100644
+index 4654d45..1b8490c 100644
 --- a/core/drivers/counter/stm32_stgen.c
 +++ b/core/drivers/counter/stm32_stgen.c
-@@ -98,8 +98,17 @@
- 	 * it spins forever instead of timing out - eventually caught only
- 	 * by the independent hardware watchdog resetting the board.
- 	 */
+@@ -99,8 +99,17 @@ static void stm32_stgen_pm_suspend(void)
+ 
+ 	/* Save current time from the RTC */
+ 	res = rtc_get_time(stgen_d.calendar);
 +	/*
 +	 * Don't let a failure here (e.g. the RTC's "registers
 +	 * synchronized" flag not settling in time) panic the whole
@@ -45,11 +47,12 @@ index 63a8b07e9..b2771061b 100644
 +	 * whatever it was last successfully read as, and resume's drift
 +	 * compensation is slightly stale rather than exact.
 +	 */
- 	if (stm32_rtc_get_calendar(stgen_d.calendar))
+ 	if (res)
 -		panic("Could not get RTC calendar at suspend");
 +		EMSG("Could not get RTC calendar at suspend, continuing anyway");
  
- 	/*
- 	 * Disable STGEN counter. At this point, it should be stopped by
---
-2.43.0
+ 	/* Save current counter value */
+ 	reg_pair_from_64(stm32_stgen_get_counter_value(),
+-- 
+2.34.1
+
