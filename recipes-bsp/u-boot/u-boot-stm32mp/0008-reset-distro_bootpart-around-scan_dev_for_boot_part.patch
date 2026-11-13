@@ -1,5 +1,8 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: CARGT <engineering@cargt.com>
-Subject: [PATCH] distro_bootcmd: reset distro_bootpart around scan_dev_for_boot_part
+Date: Fri, 13 Nov 2026 11:48:36 -0600
+Subject: [PATCH] distro_bootcmd: reset distro_bootpart around
+ scan_dev_for_boot_part
 
 scan_dev_for_boot_part iterates `distro_bootpart` over `${devplist}`
 (the GPT-attribute-derived list of bootable partitions), mutating it
@@ -49,18 +52,18 @@ Signed-off-by: CARGT Engineering <engineering@cargt.com>
  1 file changed, 3 insertions(+), 1 deletion(-)
 
 diff --git a/include/config_distro_bootcmd.h b/include/config_distro_bootcmd.h
-index a95f57141ad..3f2ba1e6a4b 100644
+index 4447f882..902fd718 100644
 --- a/include/config_distro_bootcmd.h
 +++ b/include/config_distro_bootcmd.h
-@@ -540,6 +540,7 @@
+@@ -545,6 +545,7 @@
  	"scan_dev_for_boot_part="                                         \
- 		"part list ${devtype} ${devnum} -bootable devplist; "     \
+ 		SCAN_DEV_FOR_BOOT_PARTS                                   \
  		"env exists devplist || setenv devplist 1; "              \
 +		"setenv distro_bootpart; "                                \
  		"for distro_bootpart in ${devplist}; do "                 \
  		"if test ${altboot} = 1;then setexpr distro_bootpart ${distro_bootpart} + 1; fi;" \
  			"if fstype ${devtype} "                           \
-@@ -551,7 +552,8 @@
+@@ -556,7 +557,8 @@
  				"run scan_dev_for_boot; "                 \
  			"fi; "                                            \
  		"done; "                                                  \
@@ -70,5 +73,6 @@ index a95f57141ad..3f2ba1e6a4b 100644
  	\
  	BOOT_TARGET_DEVICES(BOOTENV_DEV)                                  \
  	\
---
+-- 
 2.34.1
+

@@ -1,4 +1,6 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: CARGT <engineering@cargt.com>
+Date: Fri, 13 Nov 2026 11:48:36 -0600
 Subject: [PATCH] stm32mp25: enable env-based bootcount for A/B rollback safety
 
 Closes the RAUC A/B rollback-safety gap documented in
@@ -44,35 +46,54 @@ env-based bootcount backend:
 Upstream-Status: Pending [not sent upstream to ST - specific to this
 board's RAUC A/B rollback design]
 
+
+
+Rebased on v2026.04 (env defaults now in stm32mp25_st_common.h).
+Note: v2026.04 adds a real stm32mp2 fwu_plat_get_bootidx()
+(board/st/common/stm32mp_fwu.c), which follows TF-A's firmware boot
+index rather than our RAUC env bootcount; FWU_MULTI_BANK_UPDATE stays
+off so autoboot keeps using bootcount_error().
+---
+ configs/stm32mp25_defconfig           | 5 ++++-
+ include/configs/stm32mp25_st_common.h | 2 ++
+ 2 files changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/configs/stm32mp25_defconfig b/configs/stm32mp25_defconfig
+index c279601d..3fc5cca8 100644
 --- a/configs/stm32mp25_defconfig
 +++ b/configs/stm32mp25_defconfig
-@@ -26,6 +26,9 @@
- CONFIG_DISTRO_DEFAULTS=y
- CONFIG_BOOTDELAY=1
- CONFIG_BOOTCOMMAND="echo 'Boot A';setenv altboot 0;run bootcmd_stm32mp"
+@@ -28,6 +28,9 @@ CONFIG_EFI_CAPSULE_ON_DISK=y
+ CONFIG_EFI_CAPSULE_FIRMWARE_FIT=y
+ CONFIG_FIT=y
+ CONFIG_FIT_SIGNATURE=y
 +CONFIG_BOOTCOUNT_LIMIT=y
 +CONFIG_BOOTCOUNT_ENV=y
 +CONFIG_BOOTCOUNT_BOOTLIMIT=3
+ CONFIG_DISTRO_DEFAULTS=y
+ CONFIG_BOOTDELAY=1
  CONFIG_FDT_SIMPLEFB=y
- CONFIG_SYS_PROMPT="STM32MP> "
- CONFIG_CMD_BDINFO_EXTRA=y
-@@ -191,7 +194,7 @@
- # CONFIG_LMB_USE_MAX_REGIONS is not set
- CONFIG_LMB_MEMORY_REGIONS=2
- CONFIG_LMB_RESERVED_REGIONS=32
+@@ -194,7 +197,7 @@ CONFIG_WDT=y
+ CONFIG_WDT_STM32MP=y
+ CONFIG_WDT_ARM_SMC=y
+ CONFIG_ERRNO_STR=y
 -CONFIG_FWU_MULTI_BANK_UPDATE=y
 +# CONFIG_FWU_MULTI_BANK_UPDATE is not set
  CONFIG_FWU_MDATA_V2=y
  # CONFIG_TOOLS_MKEFICAPSULE is not set
  # CONFIG_TOOLS_MKFWUMDATA is not set
---- a/include/configs/stm32mp25_common.h
-+++ b/include/configs/stm32mp25_common.h
-@@ -93,6 +93,8 @@
- #define STM32MP_EXTRA \
- 	"env_check=if env info -p -d -q; then env save; fi\0" \
- 	"altbootcmd=echo 'Boot B';setenv altboot 1;run bootcmd_stm32mp\0" \
+diff --git a/include/configs/stm32mp25_st_common.h b/include/configs/stm32mp25_st_common.h
+index a15f0474..e10bcde2 100644
+--- a/include/configs/stm32mp25_st_common.h
++++ b/include/configs/stm32mp25_st_common.h
+@@ -56,6 +56,8 @@
+ 	STM32MP_MEM_LAYOUT \
+ 	ST_STM32MP25_BOOTCMD \
+ 	ST_STM32MP25_ALTBOOTCMD \
 +	"upgrade_available=0\0" \
 +	"bootcount=0\0" \
- 	"boot_net_usb_start=true\0"
- /*
-  * memory layout for 96MB uncompressed/compressed kernel,
+ 	BOOTENV \
+ 	STM32MP_EXTRA \
+ 	STM32MP_BOARD_EXTRA_ENV
+-- 
+2.34.1
+

@@ -1,22 +1,27 @@
-From 91fe7e9ed5e644672d4da67a9b0396f545d90cb6 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Tim Carney <tim.carney@cargt.com>
-Date: Tue, 30 Sep 2025 08:45:53 -0500
+Date: Fri, 13 Nov 2026 11:47:02 -0600
 Subject: [PATCH] Autosave env when defaults are set.
 
+Rebased on v2026.04: placed after the new fdt_addr bloblist update.
+Upstream-Status: Pending
 ---
  env/common.c | 2 ++
  1 file changed, 2 insertions(+)
 
 diff --git a/env/common.c b/env/common.c
-index 32203e66731..97217b330b5 100644
+index 12da0e8e..4f1ea924 100644
 --- a/env/common.c
 +++ b/env/common.c
-@@ -278,6 +278,8 @@ void env_set_default(const char *s, int flags)
- 
- 	gd->flags |= GD_FLG_ENV_READY;
- 	gd->flags |= GD_FLG_ENV_DEFAULT;
+@@ -414,6 +414,8 @@ void env_set_default(const char *s, int flags)
+ 	/* This has to be done after GD_FLG_ENV_READY is set */
+ 	if (env_update_fdt_addr_from_bloblist())
+ 		pr_err("Failed to set fdt_addr to point at DTB\n");
 +
 +	env_save();
  }
  
- 
+ /* [re]set individual variables to their value in the default environment */
+-- 
+2.34.1
+
