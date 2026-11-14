@@ -75,6 +75,34 @@ valid_bootname() {
     esac
 }
 
+# FIP bank TF-A BL2 really booted, as A or B (empty if unreadable). BL2
+# records its FWU boot index in TAMP backup register 48 (byte 0xc0 of the
+# TAMP nvram, bits [3:0]); scarthgap and wrynose TF-A both use it, and
+# U-Boot reads the same register (fwu_plat_get_bootidx). It can differ from
+# rauc.slot: when a new FIP fails its TF-A trial, BL2 falls back to the old
+# FIP bank while U-Boot's env still boots the new rootfs.
+# CARGT_NVMEM_SYSFS overrides the sysfs path, for testing only.
+NVMEM_SYSFS=${CARGT_NVMEM_SYSFS:-/sys/bus/nvmem/devices}
+TAMP_NVRAM_NODE=nvram@46010100
+FWU_INFO_BKPREG=48
+
+booted_fip_bank() {
+    local d byte
+    for d in "$NVMEM_SYSFS"/*; do
+        case "$(readlink -f "$d/of_node" 2>/dev/null)" in
+            */"$TAMP_NVRAM_NODE") ;;
+            *) continue ;;
+        esac
+        byte=$(dd if="$d/nvmem" bs=4 skip=$FWU_INFO_BKPREG count=1 2>/dev/null | od -An -tu1 | awk '{print $1}')
+        [ -n "$byte" ] || return
+        case $((byte & 15)) in
+            0) echo "A" ;;
+            1) echo "B" ;;
+        esac
+        return
+    done
+}
+
 current_bootname() {
     local param
     for param in $(cat /proc/cmdline); do
@@ -230,6 +258,22 @@ set-state)
             # fine, or because U-Boot already fell back to this bank after
             # the other one failed - in the latter case, record the failed
             # bank as bad before the trial counters that prove it are reset.
+            fip=$(booted_fip_bank)
+            if [ -z "$fip" ]; then
+                echo "warning: can't read the booted FIP bank from TAMP, assuming $current" >&2
+            elif [ "$fip" != "$current" ]; then
+                # TF-A rejected this bank's FIP and booted the other bank's
+                # firmware under our rootfs. Never accept a FIP that didn't
+                # boot: go back to the bank whose firmware did run.
+                echo "rootfs $current is running on FIP bank $fip: FIP $current failed its TF-A trial" >&2
+                if is_marked_bad "$fip" || ! bank_has_rootfs "$fip"; then
+                    echo "bank $fip is not bootable either, leaving the FWU metadata alone" >&2
+                    exit 1
+                fi
+                commit_baseline "$fip" "$(bad_list add "$current")" || exit 1
+                echo "reverted to bank $fip and marked $current bad; reboot to run bank $fip" >&2
+                exit 1
+            fi
             bad=$(bad_list del "$bank")
             if [ "$(getenv upgrade_available)" = "1" ] && [ "$(bootcmd_bootname)" != "$current" ]; then
                 if ! trial_exhausted; then
