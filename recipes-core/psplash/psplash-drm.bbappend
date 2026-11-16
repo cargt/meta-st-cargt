@@ -37,8 +37,11 @@ do_install:append() {
     echo "CARGT_SPLASH_THEME=${CARGT_SPLASH_THEME}" > ${D}${sysconfdir}/default/psplash
 
     if ${@bb.utils.contains('DISTRO_FEATURES', 'systemd', 'true', 'false', d)}; then
+        # OpenSTLinux 7.0 starts the splash as the template instance
+        # psplash-drm-start@card0.service (udev 71-dev-dri-card0.rules), so the
+        # drop-in has to sit on the template, not on psplash-drm-start.service.
         install -Dm 0644 ${UNPACKDIR}/zz-cargt.conf \
-            ${D}${systemd_system_unitdir}/psplash-drm-start.service.d/zz-cargt.conf
+            ${D}${systemd_system_unitdir}/psplash-drm-start@.service.d/zz-cargt.conf
         install -Dm 0644 ${UNPACKDIR}/cargt-psplash.conf ${D}${nonarch_libdir}/tmpfiles.d/cargt-psplash.conf
     fi
 }
@@ -46,7 +49,7 @@ do_install:append() {
 FILES:${PN} += " \
     ${libexecdir}/psplash \
     ${sysconfdir}/default/psplash \
-    ${systemd_system_unitdir}/psplash-drm-start.service.d \
+    ${systemd_system_unitdir}/psplash-drm-start@.service.d \
     ${nonarch_libdir}/tmpfiles.d \
 "
 CONFFILES:${PN} += "${sysconfdir}/default/psplash"
