@@ -7,13 +7,13 @@ S = "${WORKDIR}"
 
 RDEPENDS:${PN} = "networkmanager"
 
+# Shipped profiles live in /usr/lib (read-only); user-created and edited
+# profiles live on userfs (see cargt-persist) and override them.
 do_install() {
-    install -d ${D}${sysconfdir}/NetworkManager/system-connections
-    install -m 0600 ${WORKDIR}/supersim.nmconnection ${D}${sysconfdir}/NetworkManager/system-connections/supersim.nmconnection
+    install -d ${D}${nonarch_libdir}/NetworkManager/system-connections
+    install -m 0600 ${WORKDIR}/supersim.nmconnection ${D}${nonarch_libdir}/NetworkManager/system-connections/supersim.nmconnection
 }
-
-FILES:${PN} += "${sysconfdir}/NetworkManager/system-connections/supersim.nmconnection"
 
 # NetworkManager requires connection files to be owner-only readable,
 # and refuses to load ones that aren't.
-CONFFILES:${PN} += "${sysconfdir}/NetworkManager/system-connections/supersim.nmconnection"
+FILES:${PN} += "${nonarch_libdir}/NetworkManager/system-connections/supersim.nmconnection"

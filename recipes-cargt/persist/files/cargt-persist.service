@@ -1,0 +1,15 @@
+[Unit]
+Description=Keep NetworkManager profiles on userfs
+DefaultDependencies=no
+RequiresMountsFor=/usr/local
+ConditionPathIsMountPoint=/usr/local
+After=local-fs.target
+Before=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/cargt-persist.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
