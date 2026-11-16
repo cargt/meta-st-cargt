@@ -1,10 +1,10 @@
 [Unit]
-Description=Keep NetworkManager profiles on userfs
+Description=Keep NetworkManager profiles and SSH host keys on userfs
 DefaultDependencies=no
 RequiresMountsFor=/usr/local
 ConditionPathIsMountPoint=/usr/local
-After=local-fs.target
-Before=NetworkManager.service
+After=local-fs.target sshdgenkeys.service
+Before=NetworkManager.service sshd.socket sshd.service
 
 [Service]
 Type=oneshot
