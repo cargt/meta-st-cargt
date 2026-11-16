@@ -151,38 +151,6 @@ with fileinput.FileInput("%s/%s" % (dirName, mount_partition_file), inplace=True
         x = x.replace("%s,/vendor" % part_dico["vendorfs"]["A"], "%s,/vendor" % part_dico["vendorfs"][next_boot_slot])
         print(x, end='')
 
-
-# Carry NetworkManager connection profiles (keyfiles, which may hold Wi-Fi
-# secrets) over to the new rootfs, so a slot update doesn't drop a network
-# the user set up. Only the file count is printed, never the contents.
-def copy_nm_connections(dest_root):
-    src = "/etc/NetworkManager/system-connections"
-    dst = dest_root + src
-    if not os.path.isdir(src):
-        return
-    os.makedirs(dst, mode=0o700, exist_ok=True)
-    os.chmod(dst, 0o700)
-    n = 0
-    for name in os.listdir(src):
-        s = os.path.join(src, name)
-        if not os.path.isfile(s) or os.path.islink(s):
-            continue
-        st = os.stat(s)
-        d = os.path.join(dst, name)
-        fd = os.open(d, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "wb") as out, open(s, "rb") as inp:
-            out.write(inp.read())
-        os.chown(d, st.st_uid, st.st_gid)
-        os.chmod(d, st.st_mode & 0o7777)
-        n += 1
-    print("NetworkManager: carried %d connection profile(s) to the new rootfs" % n)
-
-
-try:
-    copy_nm_connections(dirName)
-except OSError as e:
-    print("NetworkManager: could not carry connection profiles: %s" % e)
-
 umount(dirName)
 rmdir(dirName)
 
