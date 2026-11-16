@@ -13,11 +13,14 @@ MRVL_SRC ?= "git://github.com/nxp-imx/mwifiex.git;protocol=https"
 SRC_URI = " \
     ${MRVL_SRC};branch=${SRCBRANCH} \
     file://moal_params.conf \
+    file://0001-mlinux-export-the-SDIO-and-PCIe-device-tables.patch \
 "
 # lf-6.18.2_1.0.0 (the branch meta-freescale wrynose uses for 6.18) already has
 # the 6.6.52 release patch, the udelay and 64-bit division build fixes, and
 # logs PRINTM_MMSG at KERN_NOTICE, so the four patches carried on scarthgap
 # are dropped. It also builds against 6.18, where lib80211 is gone.
+# The release patch also added MODULE_DEVICE_TABLE for SDIO and PCIe, which
+# lf-6.18.2 lacks; without it moal never autoloads, so 0001 restores it.
 SRCREV = "a5fe4e194bf99315e349d81d77d6dfacec70757a"
 
 
