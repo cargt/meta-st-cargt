@@ -86,21 +86,40 @@ NVMEM_SYSFS=${CARGT_NVMEM_SYSFS:-/sys/bus/nvmem/devices}
 TAMP_NVRAM_NODE=nvram@46010100
 FWU_INFO_BKPREG=48
 
-booted_fip_bank() {
-    local d byte
+fwu_info_byte() {
+    local d
     for d in "$NVMEM_SYSFS"/*; do
         case "$(readlink -f "$d/of_node" 2>/dev/null)" in
             */"$TAMP_NVRAM_NODE") ;;
             *) continue ;;
         esac
-        byte=$(dd if="$d/nvmem" bs=4 skip=$FWU_INFO_BKPREG count=1 2>/dev/null | od -An -tu1 | awk '{print $1}')
-        [ -n "$byte" ] || return
-        case $((byte & 15)) in
-            0) echo "A" ;;
-            1) echo "B" ;;
-        esac
+        dd if="$d/nvmem" bs=4 skip=$FWU_INFO_BKPREG count=1 2>/dev/null | od -An -tu1 | awk '{print $1}'
         return
     done
+}
+
+booted_fip_bank() {
+    local byte
+    byte=$(fwu_info_byte)
+    [ -n "$byte" ] || return
+    case $((byte & 15)) in
+        0) echo "A" ;;
+        1) echo "B" ;;
+    esac
+}
+
+# TF-A's FIP trial-boot counter, bits [7:4] of the same register (empty if
+# unreadable). BL2 counts it down on each boot of a bank still in trial,
+# runs the previous bank's FIP once it reaches 1, and resets it to
+# FWU_MAX_TRIAL_REBOOT (4, same in TF-A v2.10 and v2.14) only when it boots
+# an accepted bank. Non-secure Linux can read it but not write it.
+FWU_MAX_TRIAL_REBOOT=4
+
+fip_trial_count() {
+    local byte
+    byte=$(fwu_info_byte)
+    [ -n "$byte" ] || return
+    echo $((byte >> 4))
 }
 
 current_bootname() {
@@ -235,6 +254,21 @@ set-primary)
         trial=0
     else
         trial=1
+        # The count only goes back to 4 on a reboot into an accepted bank,
+        # so after an update accepted on its first boot it sits at 3 until
+        # the next reboot - normal, and TF-A still gives the new FIP trial
+        # boots (fewer than U-Boot's bootlimit; if it gives up first, the
+        # FIP/rootfs mismatch path in set-state good rolls back cleanly).
+        # A count of 1 (right after a rollback, or an update accepted on
+        # its last trial boot) gives the new FIP no trial boot at all:
+        # TF-A would run the old FIP straight away and the update would be
+        # rejected on its first boot. Refuse that until a reboot resets the
+        # count. 0 is fine: TF-A refills an empty counter.
+        count=$(fip_trial_count)
+        if [ "$count" = 1 ]; then
+            echo "set-primary: TF-A's trial counter is $count/$FWU_MAX_TRIAL_REBOOT; reboot before installing an update" >&2
+            exit 1
+        fi
     fi
     setenv_atomic <<EOF
 bootcmd=$(bootcmd_for "$bank")
