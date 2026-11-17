@@ -17,6 +17,8 @@ SRC_URI += " \
     file://cargt-logo-dark-480.png \
     file://cargt-logo-dark-200.png \
     file://cargt-psplash-drm-start \
+    file://cargt-psplash-drm-quit-wait \
+    file://zz-cargt-psplash-wait.conf \
     file://zz-cargt.conf \
     file://cargt-psplash.conf \
 "
@@ -33,6 +35,7 @@ do_install:append() {
         done
     done
     install -Dm 0755 ${WORKDIR}/cargt-psplash-drm-start ${D}${libexecdir}/psplash/cargt-psplash-drm-start
+    install -Dm 0755 ${WORKDIR}/cargt-psplash-drm-quit-wait ${D}${libexecdir}/psplash/cargt-psplash-drm-quit-wait
 
     install -d ${D}${sysconfdir}/default
     echo "CARGT_SPLASH_THEME=${CARGT_SPLASH_THEME}" > ${D}${sysconfdir}/default/psplash
@@ -41,6 +44,9 @@ do_install:append() {
         install -Dm 0644 ${WORKDIR}/zz-cargt.conf \
             ${D}${systemd_system_unitdir}/psplash-drm-start.service.d/zz-cargt.conf
         install -Dm 0644 ${WORKDIR}/cargt-psplash.conf ${D}${nonarch_libdir}/tmpfiles.d/cargt-psplash.conf
+        # Weston must not open the display before psplash-drm has exited
+        install -Dm 0644 ${WORKDIR}/zz-cargt-psplash-wait.conf \
+            ${D}${systemd_system_unitdir}/weston-graphical-session.service.d/zz-cargt-psplash-wait.conf
     fi
 }
 
@@ -48,6 +54,7 @@ FILES:${PN} += " \
     ${libexecdir}/psplash \
     ${sysconfdir}/default/psplash \
     ${systemd_system_unitdir}/psplash-drm-start.service.d \
+    ${systemd_system_unitdir}/weston-graphical-session.service.d \
     ${nonarch_libdir}/tmpfiles.d \
 "
 CONFFILES:${PN} += "${sysconfdir}/default/psplash"

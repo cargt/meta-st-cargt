@@ -1,0 +1,53 @@
+#!/bin/sh
+# Stop psplash-drm and wait until it has exited, so it has released DRM
+# master before Weston opens the display.
+#
+# weston-graphical-session runs ST's psplash-drm-quit first, which writes
+# QUIT to /tmp/splash_fifo and returns at once. psplash-drm can take
+# several seconds to exit after that (about 9 s seen on the 00365 boards).
+# If Weston opens /dev/dri/card0 while psplash-drm still holds DRM master,
+# Weston never becomes master: every atomic commit fails with EPERM, the
+# splash stays up and the panel later blanks and won't wake. This runs
+# after ST's quit (drop-in ExecStartPre lines run after the unit's own).
+
+timeout=15
+
+# This unit's ExecStartPre output isn't kept, so log to the journal.
+log() { echo "$*" | systemd-cat -t cargt-psplash-wait; }
+
+splash_pid() {
+    pid=$(pidof psplash-drm)
+    if [ -z "$pid" ]; then
+        # The initramfs copy records its PID here; it survives switch_root.
+        pid=$(cat /dev/psplash/start.pid 2>/dev/null)
+        grep -qs psplash /proc/$pid/cmdline 2>/dev/null || pid=
+    fi
+    echo $pid
+}
+
+pid=$(splash_pid)
+if [ -z "$pid" ]; then
+    log "psplash-drm already gone"
+    exit 0
+fi
+log "waiting for psplash-drm (pid $pid) to exit"
+
+# ST's quit may not have reached it (e.g. the FIFO wasn't there yet), so
+# ask again after a moment. A FIFO with no reader would block the write,
+# hence the timeout.
+i=0
+while [ -n "$(splash_pid)" ] && [ $i -lt $((timeout * 10)) ]; do
+    if [ $i -eq 10 ] && [ -p /tmp/splash_fifo ]; then
+        timeout 1 sh -c 'echo QUIT > /tmp/splash_fifo' 2>/dev/null
+    fi
+    sleep 0.1
+    i=$((i + 1))
+done
+
+if [ -n "$(splash_pid)" ]; then
+    log "psplash-drm still running after ${timeout} s, stopping it"
+    kill $(splash_pid) 2>/dev/null
+    sleep 0.5
+fi
+log "psplash-drm gone after $((i / 10)).$((i % 10)) s"
+exit 0
