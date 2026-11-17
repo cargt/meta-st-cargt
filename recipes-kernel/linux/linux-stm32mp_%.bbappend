@@ -103,6 +103,12 @@ SRC_URI += "file://${LINUX_VERSION}/0013-serial-stm32-fix-pm_runtime-race-in-shu
 # on top of 0005, so it goes with the 00365 carrier like 0005 does.
 SRC_URI += "${@bb.utils.contains('MACHINE_FEATURES', '00365', 'file://${LINUX_VERSION}/0014-drm-panel-ili9881c-run-GLT0557201280IS1-at-60-Hz.patch', '', d)}"
 
+# 6.6's ili9881c sends Display On from enable(), after DSI video has
+# started; on the GLT0557201280IS1 that flickers and darkens the edges for
+# several minutes. Use the 6.18 order (Display On at the end of prepare,
+# before video). Applies on top of 0005/0014, so 00365 only like them.
+SRC_URI += "${@bb.utils.contains('MACHINE_FEATURES', '00365', 'file://${LINUX_VERSION}/0015-drm-panel-ili9881c-send-display-on-before-video-starts.patch', '', d)}"
+
 SRC_URI:class-devupstream += " file://${LINUX_VERSION}/cargt_00395_kernel_config_mods.config;subdir=fragments/features \
                                file://${LINUX_VERSION}/cargt_00378_kernel_config_mods.config;subdir=fragments/features \
                                file://${LINUX_VERSION}/cargt_00365_kernel_config_mods.config;subdir=fragments/features \

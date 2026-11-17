@@ -1,0 +1,63 @@
+From: Cargt <tim.carney@cargt.com>
+Subject: [PATCH] drm/panel: ili9881c: send Display On before video starts
+
+On 6.6 the ILI9881C driver sends Exit Sleep from prepare() but leaves
+Display On to enable(), 120 ms after the DSI host has already started
+the video stream, so the command goes out as an LP command in the middle
+of video. On the 5.5" GLT0557201280IS1 that leaves a visible flicker
+and darker panel edges that only fade after several minutes.
+
+Kernel 6.18 (and later upstream) does the whole power-up in prepare():
+Exit Sleep, 120 ms, Display On, all before any video, and moves Display
+Off into unprepare() ahead of Enter Sleep. The same panel on the same
+board shows no flicker with that order. Do the same here; the panel
+timing and init tables are unchanged.
+
+---
+--- a/drivers/gpu/drm/panel/panel-ilitek-ili9881c.c
++++ b/drivers/gpu/drm/panel/panel-ilitek-ili9881c.c
+@@ -1116,31 +1116,20 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	return 0;
+-}
+-
+-static int ili9881c_enable(struct drm_panel *panel)
+-{
+-	struct ili9881c *ctx = panel_to_ili9881c(panel);
+-
+ 	msleep(120);
+ 
+-	mipi_dsi_dcs_set_display_on(ctx->dsi);
++	ret = mipi_dsi_dcs_set_display_on(ctx->dsi);
++	if (ret)
++		return ret;
+ 
+ 	return 0;
+ }
+ 
+-static int ili9881c_disable(struct drm_panel *panel)
+-{
+-	struct ili9881c *ctx = panel_to_ili9881c(panel);
+-
+-	return mipi_dsi_dcs_set_display_off(ctx->dsi);
+-}
+-
+ static int ili9881c_unprepare(struct drm_panel *panel)
+ {
+ 	struct ili9881c *ctx = panel_to_ili9881c(panel);
+ 
++	mipi_dsi_dcs_set_display_off(ctx->dsi);
+ 	mipi_dsi_dcs_enter_sleep_mode(ctx->dsi);
+ 	regulator_disable(ctx->power);
+ 	gpiod_set_value_cansleep(ctx->reset, 1);
+@@ -1277,8 +1266,6 @@
+ static const struct drm_panel_funcs ili9881c_funcs = {
+ 	.prepare	= ili9881c_prepare,
+ 	.unprepare	= ili9881c_unprepare,
+-	.enable		= ili9881c_enable,
+-	.disable	= ili9881c_disable,
+ 	.get_modes	= ili9881c_get_modes,
+ 	.get_orientation = ili9881c_get_orientation,
+ };
