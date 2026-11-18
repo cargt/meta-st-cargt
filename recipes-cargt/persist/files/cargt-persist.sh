@@ -4,29 +4,70 @@
 # per boot before NetworkManager and sshd. Never prints keyfile contents.
 set -u
 P=/usr/local/etc
-
-# NetworkManager: NetworkManager.conf.d points keyfile path here.
+# NetworkManager.conf.d points the keyfile path here.
 NM=$P/NetworkManager/system-connections
-install -d -m 0755 $P $P/NetworkManager
+S=$P/ssh
+install -d -m 0755 $P $P/NetworkManager $S
 install -d -m 0700 $NM
-# One-time migration of profiles created in this slot's /etc before the
-# keyfile path moved (shipped profiles live in /usr/lib and are skipped).
-if [ -d /etc/NetworkManager/system-connections ]; then
-    for f in /etc/NetworkManager/system-connections/*; do
+
+# Copy user-created NM profiles from <root>/etc (keeps existing ones;
+# shipped profiles live in /usr/lib and are skipped).
+import_nm() {
+    [ -d "$1/etc/NetworkManager/system-connections" ] || return 0
+    for f in "$1"/etc/NetworkManager/system-connections/*; do
         [ -f "$f" ] && [ ! -L "$f" ] || continue
         [ -e "$NM/${f##*/}" ] || cp -p "$f" "$NM/"
     done
-fi
+}
+
+# Seed the userfs SSH host keys from <root>/etc/ssh, if it has any and
+# userfs has none yet.
+import_ssh() {
+    ls $S/ssh_host_*_key >/dev/null 2>&1 && return 0
+    ls "$1"/etc/ssh/ssh_host_*_key >/dev/null 2>&1 || return 0
+    for k in "$1"/etc/ssh/ssh_host_*_key; do
+        cp -p "$k" "$S/"; [ -f "$k.pub" ] && cp -p "$k.pub" "$S/"
+    done
+}
+
+# One-time import from the other slot. Images without cargt-persist kept
+# Wi-Fi profiles and SSH host keys in each slot's own /etc, so on the
+# first boot after updating from one, the user's profiles and the device's
+# SSH identity are in the other (previous) slot, not this one. Import them
+# once, read-only, before this slot's own /etc. The stamp is written only
+# after the other slot was looked at (or holds no filesystem), so a boot
+# without /run/cargt-part tries again next time.
+STAMP=$P/.cargt-persist-imported
+import_other_slot() {
+    [ -e $STAMP ] && return 0
+    slot=$(sed -n 's/.*rauc\.slot=\([AB]\).*/\1/p' /proc/cmdline)
+    case "$slot" in
+        A) other=b ;;
+        B) other=a ;;
+        *) return 0 ;;
+    esac
+    dev=/run/cargt-part/rootfs-$other
+    [ -b "$dev" ] || return 0
+    mnt=$(mktemp -d /run/cargt-persist.XXXXXX) || return 0
+    if mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$dev" "$mnt" 2>/dev/null; then
+        import_nm "$mnt"
+        import_ssh "$mnt"
+        umount "$mnt"
+        echo "imported NetworkManager profiles and SSH host keys from rootfs-$other" | systemd-cat -t cargt-persist
+    fi
+    rmdir "$mnt"
+    touch $STAMP
+}
+
+import_other_slot
+# Profiles created in this slot's /etc before the keyfile path moved.
+import_nm ""
 
 # SSH host keys: sshd_config.d lists these first, so the device keeps one
 # identity across slots. Seed from this slot's keys, or generate.
-S=$P/ssh
-install -d -m 0755 $S
 if ! ls $S/ssh_host_*_key >/dev/null 2>&1; then
     if ls /etc/ssh/ssh_host_*_key >/dev/null 2>&1; then
-        for k in /etc/ssh/ssh_host_*_key; do
-            cp -p "$k" "$S/"; [ -f "$k.pub" ] && cp -p "$k.pub" "$S/"
-        done
+        import_ssh ""
     else
         ssh-keygen -q -t ecdsa -N '' -f $S/ssh_host_ecdsa_key
         ssh-keygen -q -t ed25519 -N '' -f $S/ssh_host_ed25519_key
