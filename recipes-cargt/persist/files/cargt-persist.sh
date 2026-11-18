@@ -10,12 +10,16 @@ S=$P/ssh
 install -d -m 0755 $P $P/NetworkManager $S
 install -d -m 0700 $NM
 
-# Copy user-created NM profiles from <root>/etc (keeps existing ones;
-# shipped profiles live in /usr/lib and are skipped).
+# Copy user-created NM profiles from <root>/etc (keeps existing ones).
+# Profiles this image ships in /usr/lib are skipped: older images kept
+# those in /etc too, and a copy on userfs would shadow the shipped one
+# (and any later update of it) for good.
+SHIPPED=/usr/lib/NetworkManager/system-connections
 import_nm() {
     [ -d "$1/etc/NetworkManager/system-connections" ] || return 0
     for f in "$1"/etc/NetworkManager/system-connections/*; do
         [ -f "$f" ] && [ ! -L "$f" ] || continue
+        [ -e "$SHIPPED/${f##*/}" ] && continue
         [ -e "$NM/${f##*/}" ] || cp -p "$f" "$NM/"
     done
 }
