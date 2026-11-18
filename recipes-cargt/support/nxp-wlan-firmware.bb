@@ -43,6 +43,16 @@ do_install() {
 
     oe_runmake install INSTALLDIR=${D}${nonarch_base_libdir}/firmware/nxp
 
+    # IW610: IEEE power save and auto deep sleep off (2 = disable); the
+    # boards are mains powered, so keep the radio awake for lower latency.
+    # moal applies this block after its module options, so it is set here.
+    sed -i '/^SDIW610 = {/,/^}/{s/^\(\s*ps_mode=\).*/\12/;s/^\(\s*auto_ds=\).*/\12/}' \
+        ${D}${nonarch_base_libdir}/firmware/nxp/wifi_mod_para.conf
+    awk '/^SDIW610 = \{/,/^\}/' ${D}${nonarch_base_libdir}/firmware/nxp/wifi_mod_para.conf | \
+        grep -qx '\s*ps_mode=2' || bbfatal "SDIW610 ps_mode override did not apply"
+    awk '/^SDIW610 = \{/,/^\}/' ${D}${nonarch_base_libdir}/firmware/nxp/wifi_mod_para.conf | \
+        grep -qx '\s*auto_ds=2' || bbfatal "SDIW610 auto_ds override did not apply"
+
     # Upstream SDIO8997 and IW416 driver firmwares are located on mrvl folder
     install -d ${D}${nonarch_base_libdir}/firmware/mrvl
     ln -frs ${D}${nonarch_base_libdir}/firmware/nxp/sdiouart8997_combo_v4.bin ${D}${nonarch_base_libdir}/firmware/mrvl/sdiouart8997_combo_v4.bin
