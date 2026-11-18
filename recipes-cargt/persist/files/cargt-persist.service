@@ -3,7 +3,7 @@ Description=Keep NetworkManager profiles and SSH host keys on userfs
 DefaultDependencies=no
 RequiresMountsFor=/usr/local
 ConditionPathIsMountPoint=/usr/local
-After=local-fs.target
+After=local-fs.target cargt-device-symlinks.service
 Before=NetworkManager.service sshd.socket sshd.service
 
 [Service]
