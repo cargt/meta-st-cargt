@@ -25,11 +25,16 @@ import_nm() {
 }
 
 # Seed the userfs SSH host keys from <root>/etc/ssh, if it has any and
-# userfs has none yet.
+# userfs has none yet. Only the ECDSA and Ed25519 keys: those are the ones
+# sshd_config.d/50-cargt-userfs-hostkeys.conf lists on userfs.
+has_ssh_keys() {
+    [ -f "$1/etc/ssh/ssh_host_ecdsa_key" ] || [ -f "$1/etc/ssh/ssh_host_ed25519_key" ]
+}
 import_ssh() {
     ls $S/ssh_host_*_key >/dev/null 2>&1 && return 0
-    ls "$1"/etc/ssh/ssh_host_*_key >/dev/null 2>&1 || return 0
-    for k in "$1"/etc/ssh/ssh_host_*_key; do
+    has_ssh_keys "$1" || return 0
+    for k in "$1"/etc/ssh/ssh_host_ecdsa_key "$1"/etc/ssh/ssh_host_ed25519_key; do
+        [ -f "$k" ] || continue
         cp -p "$k" "$S/"; [ -f "$k.pub" ] && cp -p "$k.pub" "$S/"
     done
 }
@@ -70,7 +75,7 @@ import_nm ""
 # SSH host keys: sshd_config.d lists these first, so the device keeps one
 # identity across slots. Seed from this slot's keys, or generate.
 if ! ls $S/ssh_host_*_key >/dev/null 2>&1; then
-    if ls /etc/ssh/ssh_host_*_key >/dev/null 2>&1; then
+    if has_ssh_keys ""; then
         import_ssh ""
     else
         ssh-keygen -q -t ecdsa -N '' -f $S/ssh_host_ecdsa_key
