@@ -21,6 +21,15 @@
 > race that could wedge the whole system (§3.8). See §2.5, §3.6, §3.8, and
 > "Testing status" for the full verification history.
 
+> **For QA and field support: an update can take one extra reboot.**
+> When several updates are installed back to back, every 4th one is
+> deferred (see "Deferred arm" in §2.5): the board first comes back up on
+> the version it was already running, which hawkBit and `rauc status`
+> report as the old version, and once that boot has finished (after
+> `rauc-mark-good`) it reboots once more on its own into the new version.
+> This is expected, not a failed update. Wait for the second reboot
+> before judging the result.
+
 ## 1. Overview
 
 For NXP-based boards in this org, remote firmware updates go through
