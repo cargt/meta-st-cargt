@@ -161,10 +161,20 @@ rmdir(dirName)
 # considers the install done as soon as this script exits, and a reboot
 # shortly after a fire-and-forget call here could race the metadata write
 # never landing on disk.
-subprocess.run(["/usr/lib/fwu/update_metadata.sh",
-                 "%d" % boot_part_num_dico[next_boot_slot],
-                 "%d" % boot_part_num_dico[current_boot_slot],
-                 "refuse"], check=True)
+#
+# Except when set-primary deferred the arm (TF-A's trial counter was at 1,
+# see st-boot-script.sh): then the current bank must stay the accepted
+# active one for one more boot, and cargt-rauc-arm-pending.service puts the
+# new bank into trial on that boot.
+pending = subprocess.run(["fw_printenv", "-n", "cargt_arm_pending"],
+                         capture_output=True, text=True).stdout.strip()
+if pending == next_boot_slot:
+    print("FWU trial of %s deferred to the next boot" % next_boot_slot)
+else:
+    subprocess.run(["/usr/lib/fwu/update_metadata.sh",
+                     "%d" % boot_part_num_dico[next_boot_slot],
+                     "%d" % boot_part_num_dico[current_boot_slot],
+                     "refuse"], check=True)
 
 # Also arm U-Boot's own env-based bootcount safety net (upgrade_available/
 # bootcmd/altbootcmd/bootlimit) via the backend's set-primary action.

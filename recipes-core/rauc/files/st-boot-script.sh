@@ -17,6 +17,7 @@
 #   rauc status mark-good (rauc-mark-good.service, after
 #   boot-complete.target) : set-state <booted> good
 #   rauc status mark-bad [booted|other] : set-state <slot> bad
+#   cargt-rauc-arm-pending.service (after rauc-mark-good) : arm-pending
 #
 # get-primary/get-state MUST stay free of side effects: any status query
 # (rauc status, D-Bus GetSlotStatus from an update agent, and even the
@@ -28,6 +29,9 @@
 #   upgrade_available        : 1 while a trial is armed (bootcount active)
 #   bootcount / bootlimit    : U-Boot bootcount_env counters
 #   rauc_bad                 : space-separated bootnames marked bad
+#   cargt_arm_pending        : bootname installed but not armed yet, because
+#                              TF-A's trial counter was too low (see
+#                              set-primary and arm-pending)
 #
 # Every state change is written as ONE fw_setenv script (libubootenv
 # writes the whole redundant env copy once), so a power loss mid-update
@@ -193,9 +197,10 @@ bank_has_rootfs() {
 # Make $1 the confirmed-good baseline: accept it in FWU metadata (both
 # indexes equal ends TF-A's own trial tracking), point bootcmd at it and
 # altbootcmd at the other bank, disarm the bootcount safety net. $2 is the
-# rauc_bad value to store alongside.
+# rauc_bad value to store alongside, $3 the cargt_arm_pending value (empty
+# cancels a deferred arm).
 commit_baseline() {
-    local bank=$1 bad=$2 other idx
+    local bank=$1 bad=$2 pending=${3:-} other idx
     other=$(other_bootname "$bank")
     idx=$(metadata_index "$bank")
     "$UPDATE_METADATA" "$idx" "$idx" accept > /dev/null || return 1
@@ -205,6 +210,24 @@ altbootcmd=$(bootcmd_for "$other")
 upgrade_available=0
 bootcount=0
 rauc_bad=$bad
+cargt_arm_pending=$pending
+EOF
+}
+
+# Arm a real trial of $1 in U-Boot's env (the FWU metadata side is armed
+# separately, by post-install.sh or arm-pending): bootcmd -> $1, altbootcmd
+# -> the other bank, bootcount armed. $2 is upgrade_available (0 when $1 is
+# the running bank). Cancels any deferred arm.
+arm_env() {
+    local bank=$1 trial=$2
+    setenv_atomic <<EOF
+bootcmd=$(bootcmd_for "$bank")
+altbootcmd=$(bootcmd_for "$(other_bootname "$bank")")
+bootlimit=$BOOTLIMIT
+upgrade_available=$trial
+bootcount=0
+rauc_bad=$(bad_list del "$bank")
+cargt_arm_pending=
 EOF
 }
 
@@ -249,35 +272,68 @@ set-primary)
     # post-install.sh, which rauc runs after this.)
     bank=$2
     valid_bootname "$bank" || { echo "set-primary: unknown bootname '$bank'" >&2; exit 1; }
-    other=$(other_bootname "$bank")
     if [ "$bank" = "$current" ]; then
-        trial=0
-    else
-        trial=1
-        # The count only goes back to 4 on a reboot into an accepted bank,
-        # so after an update accepted on its first boot it sits at 3 until
-        # the next reboot - normal, and TF-A still gives the new FIP trial
-        # boots (fewer than U-Boot's bootlimit; if it gives up first, the
-        # FIP/rootfs mismatch path in set-state good rolls back cleanly).
-        # A count of 1 (right after a rollback, or an update accepted on
-        # its last trial boot) gives the new FIP no trial boot at all:
-        # TF-A would run the old FIP straight away and the update would be
-        # rejected on its first boot. Refuse that until a reboot resets the
-        # count. 0 is fine: TF-A refills an empty counter.
-        count=$(fip_trial_count)
-        if [ "$count" = 1 ]; then
-            echo "set-primary: TF-A's trial counter is $count/$FWU_MAX_TRIAL_REBOOT; reboot before installing an update" >&2
-            exit 1
-        fi
+        arm_env "$bank" 0
+        exit $?
     fi
-    setenv_atomic <<EOF
-bootcmd=$(bootcmd_for "$bank")
-altbootcmd=$(bootcmd_for "$other")
-bootlimit=$BOOTLIMIT
-upgrade_available=$trial
+    # BL2 decrements its FIP trial counter on every boot of a bank in
+    # trial and refills it to 4 only when it boots an accepted bank, so
+    # updates installed back to back (each reboot is a trial boot) drain
+    # it: 4 -> 3 -> 2 -> 1. At 1 the new FIP gets no trial boot at all:
+    # TF-A would run the old FIP straight away and the update would be
+    # rejected on its first boot. Linux can't write the counter, so defer
+    # instead: keep booting the current (accepted) bank, whose next boot
+    # refills the counter, and let arm-pending arm the update and reboot
+    # once more. 0 is fine: TF-A refills an empty counter.
+    count=$(fip_trial_count)
+    if [ "$count" = 1 ]; then
+        echo "set-primary: TF-A's trial counter is $count/$FWU_MAX_TRIAL_REBOOT; bank $bank will be armed after the next reboot, which reboots once more into it" >&2
+        setenv_atomic <<EOF
+bootcmd=$(bootcmd_for "$current")
+altbootcmd=$(bootcmd_for "$bank")
+upgrade_available=0
 bootcount=0
 rauc_bad=$(bad_list del "$bank")
+cargt_arm_pending=$bank
 EOF
+        exit $?
+    fi
+    arm_env "$bank" 1
+    ;;
+
+arm-pending)
+    # cargt-rauc-arm-pending.service, after rauc-mark-good on every boot:
+    # finish an update set-primary deferred. On this boot TF-A ran the
+    # accepted bank, so its trial counter is full again: arm the pending
+    # bank's FIP trial and U-Boot trial, as post-install.sh would have,
+    # and reboot into it.
+    bank=$(getenv cargt_arm_pending)
+    [ -n "$bank" ] || exit 0
+    cancel() {
+        echo "arm-pending: not arming bank $bank: $1" >&2
+        echo "cargt_arm_pending=" | setenv_atomic
+        exit 1
+    }
+    valid_bootname "$bank" || cancel "unknown bootname"
+    [ "$bank" != "$current" ] || cancel "it is already running"
+    is_marked_bad "$bank" && cancel "it is marked bad"
+    bank_has_rootfs "$bank" || cancel "it holds no rootfs"
+    [ "$(getenv upgrade_available)" != "1" ] || cancel "a trial is already armed"
+    fip=$(booted_fip_bank)
+    count=$(fip_trial_count)
+    if [ "$fip" != "$current" ] || [ "$count" = 1 ]; then
+        # Not on the accepted bank's own FIP, or the counter didn't refill:
+        # leave it pending for the next boot.
+        echo "arm-pending: bank $bank stays pending (FIP bank ${fip:-?}, trial counter ${count:-?})" >&2
+        exit 0
+    fi
+    "$UPDATE_METADATA" "$(metadata_index "$bank")" "$(metadata_index "$current")" refuse > /dev/null || exit 1
+    arm_env "$bank" 1 || exit 1
+    echo "arm-pending: armed bank $bank, rebooting into it"
+    # Same reason as post-install.sh: weston must be gone before the GPU
+    # driver shuts down.
+    systemctl stop weston-graphical-session.service 2> /dev/null
+    systemctl --no-block reboot
     ;;
 
 set-state)
@@ -333,7 +389,13 @@ set-state)
                 esac
                 echo "bank $failed failed its trial boot, staying on $current" >&2
             fi
-            commit_baseline "$current" "$(echo $bad)"
+            # Keep a deferred arm: this is normally the very boot that
+            # refills TF-A's counter for it (arm-pending runs next).
+            pending=$(getenv cargt_arm_pending)
+            case " $bad " in
+                *" $pending "*) pending="" ;;
+            esac
+            commit_baseline "$current" "$(echo $bad)" "$pending"
         else
             # Only clears a bad mark; making it boot is set-primary's job.
             echo "rauc_bad=$(bad_list del "$bank")" | setenv_atomic
@@ -368,7 +430,7 @@ set-state)
     ;;
 
 *)
-    echo "usage: $0 get-primary | set-primary A|B | get-state A|B | set-state A|B good|bad" >&2
+    echo "usage: $0 get-primary | set-primary A|B | get-state A|B | set-state A|B good|bad | arm-pending" >&2
     exit 1
     ;;
 esac

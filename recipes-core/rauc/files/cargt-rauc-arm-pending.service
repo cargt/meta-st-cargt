@@ -1,0 +1,12 @@
+[Unit]
+Description=Arm a RAUC update deferred until TF-A's trial counter refilled
+Documentation=file:/usr/lib/rauc/st-boot-script.sh
+ConditionKernelCommandLine=rauc.slot
+After=rauc-mark-good.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/rauc/st-boot-script.sh arm-pending
+
+[Install]
+WantedBy=multi-user.target
