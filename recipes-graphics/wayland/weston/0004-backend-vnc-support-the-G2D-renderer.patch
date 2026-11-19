@@ -1,0 +1,272 @@
+From 5c57aa0175c66d3f527ae502a332dd870c2bec2a Mon Sep 17 00:00:00 2001
+From: Tim Carney <tim.carney@cargt.com>
+Date: Thu, 19 Nov 2026 11:52:53 -0600
+Subject: [PATCH] backend-vnc: support the G2D renderer
+
+On i.MX 93 and i.MX 95 Weston composes with G2D, but the VNC backend
+handled only pixman, GL and Vulkan, so a VNC output mirroring the panel
+(--backend=drm,vnc with [output] mirror-of) refused to load.
+
+G2D can only render into DMA buffers, not into neatvnc's malloc'ed frame
+buffers. With G2D the VNC output gets one DMA buffer from the renderer's
+dmabuf_alloc, mapped read-only, renders each frame into it, waits for the
+G2D fence, and copies the frame into the neatvnc buffer. The copy is one
+sequential read of the uncached buffer per frame, and keeps every buffer
+in neatvnc's pool complete. The NXP PipeWire backend sets up its G2D
+output the same way.
+
+Upstream-Status: Inappropriate [i.MX specific: the G2D renderer is only in weston-imx]
+---
+ libweston/backend-vnc/vnc.c | 192 ++++++++++++++++++++++++++++++++++--
+ 1 file changed, 184 insertions(+), 8 deletions(-)
+
+diff --git a/libweston/backend-vnc/vnc.c b/libweston/backend-vnc/vnc.c
+index 5541430..f0cd42c 100644
+--- a/libweston/backend-vnc/vnc.c
++++ b/libweston/backend-vnc/vnc.c
+@@ -58,6 +58,12 @@
+ #include "renderer-gl/gl-renderer.h"
+ #include "renderer-vulkan/vulkan-renderer.h"
+ #include "shared/weston-egl-ext.h"
++#if defined(ENABLE_IMXG2D)
++#include <poll.h>
++#include <sys/mman.h>
++#include <libweston/linux-dmabuf.h>
++#include "renderer-g2d/g2d-renderer.h"
++#endif
+ 
+ #define DEFAULT_AXIS_STEP_DISTANCE 10
+ 
+@@ -91,6 +97,18 @@ struct vnc_output {
+ 
+ 	struct nvnc_fb_pool *fb_pool;
+ 
++#if defined(ENABLE_IMXG2D)
++	/* G2D can only render into DMA buffers, not into the malloc'ed
++	 * neatvnc frame buffers, so it renders into this one and each frame
++	 * is copied out into the neatvnc buffer. */
++	struct {
++		weston_renderbuffer_t rb;
++		void *map;
++		size_t map_size;
++		int32_t stride;
++	} g2d;
++#endif
++
+ 	struct wl_list peers;
+ 
+ 	bool resizeable;
+@@ -717,6 +735,123 @@ vnc_buffer_destroy(struct vnc_buffer *buffer)
+ 	free(buffer);
+ }
+ 
++#if defined(ENABLE_IMXG2D)
++static void
++vnc_g2d_unmap(struct vnc_output *output)
++{
++	if (output->g2d.map)
++		munmap(output->g2d.map, output->g2d.map_size);
++	output->g2d.map = NULL;
++	output->g2d.map_size = 0;
++}
++
++static bool
++vnc_g2d_rb_discarded_cb(weston_renderbuffer_t rb, void *data)
++{
++	struct vnc_output *output = data;
++	struct weston_renderer *rdr = output->base.compositor->renderer;
++
++	assert(output->g2d.rb == rb);
++
++	vnc_g2d_unmap(output);
++	rdr->destroy_renderbuffer(rb);
++	output->g2d.rb = NULL;
++
++	return true;
++}
++
++static int
++vnc_g2d_rb_ensure(struct vnc_output *output)
++{
++	struct weston_renderer *rdr = output->base.compositor->renderer;
++	const uint64_t modifier = DRM_FORMAT_MOD_LINEAR;
++	struct linux_dmabuf_memory *dmabuf;
++	int width = output->base.current_mode->width;
++	int height = output->base.current_mode->height;
++	size_t size;
++	void *map;
++
++	if (output->g2d.rb)
++		return 0;
++
++	dmabuf = rdr->dmabuf_alloc(rdr, width, height, DRM_FORMAT_XRGB8888,
++				   &modifier, 1);
++	if (!dmabuf) {
++		weston_log("VNC: cannot allocate a G2D buffer\n");
++		return -1;
++	}
++
++	size = (size_t) dmabuf->attributes->stride[0] * height;
++	map = mmap(NULL, size, PROT_READ, MAP_SHARED,
++		   dmabuf->attributes->fd[0], dmabuf->attributes->offset[0]);
++	if (map == MAP_FAILED) {
++		weston_log("VNC: cannot map the G2D buffer: %s\n",
++			   strerror(errno));
++		dmabuf->destroy(dmabuf);
++		return -1;
++	}
++
++	/* From here on the renderbuffer owns the DMA buffer. */
++	output->g2d.rb = rdr->create_renderbuffer_dmabuf(&output->base, dmabuf,
++							 vnc_g2d_rb_discarded_cb,
++							 output);
++	if (!output->g2d.rb) {
++		weston_log("VNC: cannot create a G2D renderbuffer\n");
++		munmap(map, size);
++		dmabuf->destroy(dmabuf);
++		return -1;
++	}
++
++	output->g2d.map = map;
++	output->g2d.map_size = size;
++	output->g2d.stride = dmabuf->attributes->stride[0];
++
++	return 0;
++}
++
++/* Render the output with G2D and copy the frame into the neatvnc buffer. */
++static int
++vnc_g2d_repaint(struct vnc_output *output, pixman_region32_t *damage,
++		struct nvnc_fb *fb)
++{
++	struct weston_renderer *rdr = output->base.compositor->renderer;
++	int width = output->base.current_mode->width;
++	int height = output->base.current_mode->height;
++	int32_t dst_stride = nvnc_fb_get_stride(fb) * nvnc_fb_get_pixel_size(fb);
++	size_t row = (size_t) width * 4;
++	uint8_t *dst = nvnc_fb_get_addr(fb);
++	const uint8_t *src;
++	int fence_fd;
++	int y;
++
++	if (vnc_g2d_rb_ensure(output) < 0)
++		return -1;
++
++	rdr->repaint_output(&output->base, damage, output->g2d.rb);
++
++	/* G2D may still be drawing; wait for its fence before reading. With
++	 * no fence, the renderer has already waited (g2d_finish). */
++	fence_fd = rdr->g2d->create_surface_fence_fd(&output->base);
++	if (fence_fd >= 0) {
++		struct pollfd pfd = { .fd = fence_fd, .events = POLLIN };
++
++		if (poll(&pfd, 1, 1000) <= 0)
++			weston_log("VNC: timed out waiting for G2D\n");
++		close(fence_fd);
++	}
++
++	/* One sequential read of the uncached G2D buffer per frame. Every
++	 * neatvnc buffer in the pool gets the whole frame, so none goes
++	 * stale while another was in use. */
++	src = output->g2d.map;
++	for (y = 0; y < height; y++)
++		memcpy(dst + (size_t) y * dst_stride,
++		       src + (size_t) y * output->g2d.stride, row);
++
++	return 0;
++}
++#endif
++
+ static void
+ vnc_update_buffer(struct nvnc_display *display, struct pixman_region32 *damage)
+ {
+@@ -732,16 +867,26 @@ vnc_update_buffer(struct nvnc_display *display, struct pixman_region32 *damage)
+ 	fb = nvnc_fb_pool_acquire(output->fb_pool);
+ 	assert(fb);
+ 
+-	buffer = nvnc_get_userdata(fb);
+-	if (!buffer) {
+-		buffer = vnc_buffer_create(fb, output);
+-		nvnc_set_userdata(fb, buffer,
+-				  (nvnc_cleanup_fn) vnc_buffer_destroy);
+-	}
+-
+ 	vnc_log_damage(backend, damage);
+ 
+-	ec->renderer->repaint_output(&output->base, damage, buffer->rb);
++#if defined(ENABLE_IMXG2D)
++	if (ec->renderer->type == WESTON_RENDERER_G2D) {
++		if (vnc_g2d_repaint(output, damage, fb) < 0) {
++			nvnc_fb_unref(fb);
++			return;
++		}
++	} else
++#endif
++	{
++		buffer = nvnc_get_userdata(fb);
++		if (!buffer) {
++			buffer = vnc_buffer_create(fb, output);
++			nvnc_set_userdata(fb, buffer,
++					  (nvnc_cleanup_fn) vnc_buffer_destroy);
++		}
++
++		ec->renderer->repaint_output(&output->base, damage, buffer->rb);
++	}
+ 
+ 	/* Convert to local coordinates */
+ 	pixman_region32_init(&local_damage);
+@@ -860,6 +1005,25 @@ vnc_output_enable(struct weston_output *base)
+ 			return -1;
+ 		break;
+ 	}
++#if defined(ENABLE_IMXG2D)
++	case WESTON_RENDERER_G2D: {
++		const struct g2d_renderer_output_options options = {
++			.formats = backend->formats[0],
++			.formats_count = 1,
++			.area = {
++				.width = output->base.current_mode->width,
++				.height = output->base.current_mode->height,
++			},
++			.fb_size = {
++				.width = output->base.current_mode->width,
++				.height = output->base.current_mode->height,
++			},
++		};
++		if (renderer->g2d->output_create(&output->base, &options) < 0)
++			return -1;
++		break;
++	}
++#endif
+ 	default:
+ 		unreachable("cannot have auto renderer at runtime");
+ 	}
+@@ -909,6 +1073,15 @@ vnc_output_disable(struct weston_output *base)
+ 	case WESTON_RENDERER_VULKAN:
+ 		renderer->vulkan->output_destroy(&output->base);
+ 		break;
++#if defined(ENABLE_IMXG2D)
++	case WESTON_RENDERER_G2D:
++		/* The renderer destroys the renderbuffer and its DMA buffer
++		 * with the output; only the mapping is ours. */
++		vnc_g2d_unmap(output);
++		renderer->g2d->output_destroy(&output->base);
++		output->g2d.rb = NULL;
++		break;
++#endif
+ 	default:
+ 		unreachable("cannot have auto renderer at runtime");
+ 	}
+@@ -1393,6 +1566,9 @@ weston_backend_init(struct weston_compositor *compositor,
+ 		case WESTON_RENDERER_PIXMAN:
+ 		case WESTON_RENDERER_GL:
+ 		case WESTON_RENDERER_VULKAN:
++#if defined(ENABLE_IMXG2D)
++		case WESTON_RENDERER_G2D:
++#endif
+ 			break;
+ 		default:
+ 			weston_log("Renderer not supported by VNC backend\n");
+-- 
+2.34.1
+

@@ -1,0 +1,135 @@
+From f36751081dc91fba25fd080c3f55ce8f0355a216 Mon Sep 17 00:00:00 2001
+From: Tim Carney <tim.carney@cargt.com>
+Date: Thu, 19 Nov 2026 13:01:02 -0600
+Subject: [PATCH 09/10] backend-vnc: add a shared-seat option
+
+The VNC backend creates a wl_seat per client. Clients that bind only one
+wl_seat never see it: Chromium (ozone-wayland) keeps the first seat it
+binds, so a Chromium kiosk ignored every VNC click and key.
+
+With [vnc] shared-seat=true, VNC clients get a pointer and a keyboard on
+the compositor's existing seat (the first one, normally the physical
+seat0) for as long as they are connected. Both are reference counted, so
+a touchscreen or keyboard on that seat keeps working, and the pointer
+goes away again when the last VNC client disconnects. The default stays
+a seat per client.
+
+Upstream-Status: Pending
+---
+ frontend/main.c                 |  2 ++
+ include/libweston/backend-vnc.h |  4 ++++
+ libweston/backend-vnc/vnc.c     | 22 +++++++++++++++++++---
+ man/weston-vnc.man              |  7 +++++++
+ 4 files changed, 32 insertions(+), 3 deletions(-)
+
+diff --git a/frontend/main.c b/frontend/main.c
+index f6d1c09..1259686 100644
+--- a/frontend/main.c
++++ b/frontend/main.c
+@@ -4775,6 +4775,8 @@ load_vnc_backend(struct weston_compositor *c,
+ 					 config.server_cert);
+ 	weston_config_section_get_string(section, "tls-key",
+ 					 &config.server_key, config.server_key);
++	weston_config_section_get_bool(section, "shared-seat",
++				       &config.shared_seat, false);
+ 
+ 	wb = wet_compositor_load_backend(c, WESTON_BACKEND_VNC, &config.base,
+ 					 simple_heads_changed,
+diff --git a/include/libweston/backend-vnc.h b/include/libweston/backend-vnc.h
+index 9e94949..062d948 100644
+--- a/include/libweston/backend-vnc.h
++++ b/include/libweston/backend-vnc.h
+@@ -66,6 +66,10 @@ struct weston_vnc_backend_config {
+ 	char *server_cert;
+ 	char *server_key;
+ 	bool disable_tls;
++	/* Drive the compositor's existing seat (the first one, normally the
++	 * physical seat0) instead of a seat per VNC client. Clients that bind
++	 * only one wl_seat, such as Chromium, then get VNC input. */
++	bool shared_seat;
+ };
+ 
+ #ifdef  __cplusplus
+diff --git a/libweston/backend-vnc/vnc.c b/libweston/backend-vnc/vnc.c
+index f0cd42c..a623a9e 100644
+--- a/libweston/backend-vnc/vnc.c
++++ b/libweston/backend-vnc/vnc.c
+@@ -82,6 +82,7 @@ struct vnc_backend {
+ 	struct wl_event_source *aml_event;
+ 	struct nvnc *server;
+ 	int vnc_monitor_refresh_rate;
++	bool shared_seat;
+ 
+ 	const struct pixel_format_info **formats;
+ 	unsigned int formats_count;
+@@ -117,6 +118,7 @@ struct vnc_output {
+ struct vnc_peer {
+ 	struct vnc_backend *backend;
+ 	struct weston_seat *seat;
++	bool own_seat;
+ 	struct nvnc_client *client;
+ 
+ 	enum nvnc_button_mask last_button_mask;
+@@ -522,7 +524,8 @@ vnc_client_cleanup(struct nvnc_client *client)
+ 	wl_list_remove(&peer->link);
+ 	weston_seat_release_keyboard(peer->seat);
+ 	weston_seat_release_pointer(peer->seat);
+-	weston_seat_release(peer->seat);
++	if (peer->own_seat)
++		weston_seat_release(peer->seat);
+ 	free(peer);
+ 	weston_log("VNC Client disconnected\n");
+ 
+@@ -916,9 +919,21 @@ vnc_new_client(struct nvnc_client *client)
+ 	peer = xzalloc(sizeof(*peer));
+ 	peer->client = client;
+ 	peer->backend = backend;
+-	peer->seat = xzalloc(sizeof(*peer->seat));
+ 
+-	weston_seat_init(peer->seat, backend->compositor, seat_name);
++	/* With shared-seat, add a pointer and a keyboard to the existing seat
++	 * for as long as the client is connected; both are reference counted,
++	 * so physical devices on that seat keep working. */
++	if (backend->shared_seat &&
++	    !wl_list_empty(&backend->compositor->seat_list)) {
++		peer->seat = container_of(backend->compositor->seat_list.next,
++					  struct weston_seat, link);
++		weston_log("VNC client uses seat \"%s\"\n",
++			   peer->seat->seat_name);
++	} else {
++		peer->seat = xzalloc(sizeof(*peer->seat));
++		peer->own_seat = true;
++		weston_seat_init(peer->seat, backend->compositor, seat_name);
++	}
+ 	weston_seat_init_pointer(peer->seat);
+ 	weston_seat_init_keyboard(peer->seat, backend->xkb_keymap);
+ 
+@@ -1374,6 +1389,7 @@ vnc_backend_create(struct weston_compositor *compositor,
+ 	backend->base.destroy = vnc_destroy;
+ 	backend->base.create_output = vnc_create_output;
+ 	backend->vnc_monitor_refresh_rate = config->refresh_rate * 1000;
++	backend->shared_seat = config->shared_seat;
+ 
+ 	backend->debug = weston_compositor_add_log_scope(compositor,
+ 							 "vnc-backend",
+diff --git a/man/weston-vnc.man b/man/weston-vnc.man
+index 9d77285..1e4df74 100644
+--- a/man/weston-vnc.man
++++ b/man/weston-vnc.man
+@@ -42,6 +42,13 @@ to ship a file containing a certificate.
+ The file containing the certificate for doing TLS security. To have TLS security you also need
+ to ship a key file.
+ 
++.TP
++\fBshared\-seat\fR=\fIboolean\fR
++Give VNC clients the pointer and keyboard of the compositor's existing seat
++(the first one, normally the physical seat), instead of a seat per client.
++Clients that use only one wl_seat, such as Chromium, then see VNC input.
++Defaults to false.
++
+ .SS Section output
+ .TP
+ \fBname\fR=\fIvnc\fR
+-- 
+2.34.1
+

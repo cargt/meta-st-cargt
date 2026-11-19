@@ -1,0 +1,95 @@
+From 613b2fdb2510f9833c2266c4a1ad10f3a4619f1f Mon Sep 17 00:00:00 2001
+From: Tim Carney <tim.carney@cargt.com>
+Date: Thu, 19 Nov 2026 11:44:00 -0600
+Subject: [PATCH] libweston: remove the wl_seat global before destroying it
+
+When a seat is released, weston_seat_release() destroyed its wl_global at
+once. A client that had already seen the global but whose bind was still in
+flight then got the fatal protocol error "invalid global wl_seat".
+
+This happens with screen-share and the RDP backend: an RDP peer that drops
+during the handshake (an auth-only probe, a failed TLS attempt) has its seat
+created and released within milliseconds. The screen-share client in the
+parent compositor binds the new wl_seat, gets the protocol error, its
+connection is closed, and the RDP compositor exits with "Primary client
+died", so screen sharing stops until the parent compositor restarts.
+
+Do what heads already do for wl_output: clear the global's user data,
+wl_global_remove() it and destroy it later with weston_global_destroy_save(),
+and let bind_seat() hand out an inert wl_seat when the seat is gone.
+
+Upstream-Status: Pending
+---
+ libweston/compositor.c         |  2 +-
+ libweston/input.c              | 21 ++++++++++++++++++++-
+ libweston/libweston-internal.h |  4 ++++
+ 3 files changed, 25 insertions(+), 2 deletions(-)
+
+diff --git a/libweston/compositor.c b/libweston/compositor.c
+index 0d65e9ca..453b108d 100644
+--- a/libweston/compositor.c
++++ b/libweston/compositor.c
+@@ -6271,7 +6271,7 @@ weston_global_handle_timer_event(void *data)
+ 	return 0;
+ }
+ 
+-static void
++void
+ weston_global_destroy_save(struct weston_compositor *compositor,
+ 			   struct wl_global *global)
+ {
+diff --git a/libweston/input.c b/libweston/input.c
+index 626b39d3..937e9738 100644
+--- a/libweston/input.c
++++ b/libweston/input.c
+@@ -3857,6 +3857,20 @@ bind_seat(struct wl_client *client, void *data, uint32_t version, uint32_t id)
+ 
+ 	resource = wl_resource_create(client,
+ 				      &wl_seat_interface, version, id);
++	if (!resource) {
++		wl_client_post_no_memory(client);
++		return;
++	}
++
++	/* The seat was released while this bind was in flight (the global is
++	 * removed but not destroyed yet): hand out an inert wl_seat. */
++	if (!seat) {
++		wl_resource_set_implementation(resource, &seat_interface,
++					       NULL, NULL);
++		wl_seat_send_capabilities(resource, 0);
++		return;
++	}
++
+ 	wl_list_insert(&seat->base_resource_list, wl_resource_get_link(resource));
+ 	wl_resource_set_implementation(resource, &seat_interface, data,
+ 				       unbind_resource);
+@@ -4390,7 +4404,12 @@ weston_seat_release(struct weston_seat *seat)
+ 
+ 	free (seat->seat_name);
+ 
+-	wl_global_destroy(seat->global);
++	/* Remove the global first and destroy it later, as for wl_output: a
++	 * client that saw the global (e.g. screen-share's connection to the RDP
++	 * backend when an RDP peer disconnects during the handshake) may still
++	 * bind it, and binding a destroyed global is a fatal protocol error. */
++	wl_global_set_user_data(seat->global, NULL);
++	weston_global_destroy_save(seat->compositor, seat->global);
+ 
+ 	wl_signal_emit(&seat->destroy_signal, seat);
+ }
+diff --git a/libweston/libweston-internal.h b/libweston/libweston-internal.h
+index bf6081b6..c1b13558 100644
+--- a/libweston/libweston-internal.h
++++ b/libweston/libweston-internal.h
+@@ -891,4 +891,8 @@ void
+ weston_backend_clear_deferred(struct weston_backend *backend,
+                               struct weston_compositor *compositor);
+ 
++void
++weston_global_destroy_save(struct weston_compositor *compositor,
++			   struct wl_global *global);
++
+ #endif
+-- 
+2.34.1
+
