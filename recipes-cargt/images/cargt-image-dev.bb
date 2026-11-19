@@ -72,6 +72,7 @@ CORE_IMAGE_EXTRA_INSTALL += " \
     ${@bb.utils.contains('COMBINED_FEATURES', 'rauc', 'rauc rauc-conf fwu-gen-metadata-v2 u-boot-tools-stm32mp cargt-device-symlinks','', d)} \
     ${@bb.utils.contains('COMBINED_FEATURES', 'rauc', 'rauc-hawkbit-updater','', d)} \
     ${@bb.utils.contains('COMBINED_FEATURES', 'rauc', 'rauc-web-updater','', d)} \
+    cargt-persist \
     kernel-modules \
     kernel-devsrc \
     udev-extraconf \
