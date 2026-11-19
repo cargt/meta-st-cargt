@@ -83,3 +83,7 @@ CORE_IMAGE_EXTRA_INSTALL += "${@bb.utils.contains('MACHINE_FEATURES', '00365', '
 #   database.
 
 IMAGE_ROOTFS_MAXSIZE =  "2097152"
+
+# Keep Wi-Fi profiles and the SSH host keys on userfs so they survive RAUC
+# slot updates, as in cargt-image-dev.
+CORE_IMAGE_EXTRA_INSTALL += "cargt-persist"
