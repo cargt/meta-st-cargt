@@ -1298,7 +1298,7 @@ good.
   mark-good before reboot, successful trial, failed trial + fallback,
   mark-bad booted with and without a bootable other bank); bitbake parse
   of the gated variables for `00395-02-00365` (A/B) and
-  `00395-00365v3` (single-bank).
+  `00395-00365v3` (single-bank; that machine was dropped on wrynose).
 
 - **eMMC install/reboot/verify, both directions (A→B and B→A):** PASS.
   Confirmed via `rauc status`, `/proc/cmdline`, and a demo marker file.

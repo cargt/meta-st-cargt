@@ -31,6 +31,11 @@ require conf/distro/include/cve-extra-exclusions.inc
 # =========================================================================
 # DISTRO features
 # =========================================================================
+# oe-core appends DISTRO_FEATURES_DEFAULTS (minus DISTRO_FEATURES_OPTED_OUT)
+# to DISTRO_FEATURES, even though DISTRO_FEATURES is assigned with "=" below.
+# Setting it here replaces oe-core's longer default list (3g, nfc, ptest,
+# vulkan, x11...). pulseaudio stays enabled, as it was on scarthgap through
+# DISTRO_FEATURES_BACKFILL; pipewire is added below.
 DISTRO_FEATURES_DEFAULTS ?= " \
     acl debuginfod vfat \
     gobject-introspection-data ldconfig \
@@ -92,7 +97,7 @@ DISTRO_FEATURES:append = " autoresize "
 # add support of tpm2
 #DISTRO_FEATURES:append = " tpm2 "
 
-# Disabling pulseaudio but used pipewire instead
+# pipewire too (pulseaudio stays, see DISTRO_FEATURES_DEFAULTS above)
 DISTRO_FEATURES:append = "pipewire"
 
 # Disabling sysvinit
