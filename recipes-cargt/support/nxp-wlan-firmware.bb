@@ -46,7 +46,9 @@ do_install() {
 
     # IW610: IEEE power save and auto deep sleep off (2 = disable); the
     # boards are mains powered, so keep the radio awake for lower latency.
-    # moal applies this block after its module options, so it is set here.
+    # Not read on scarthgap: lf-6.6.52's moal is loaded without mod_para=,
+    # so the setting that takes effect is ps_mode=2 auto_ds=2 in
+    # moal_params.conf. Kept in step with wrynose, which loads this file.
     sed -i '/^SDIW610 = {/,/^}/{s/^\(\s*ps_mode=\).*/\12/;s/^\(\s*auto_ds=\).*/\12/}' \
         ${D}${nonarch_base_libdir}/firmware/nxp/wifi_mod_para.conf
     awk '/^SDIW610 = \{/,/^\}/' ${D}${nonarch_base_libdir}/firmware/nxp/wifi_mod_para.conf | \
