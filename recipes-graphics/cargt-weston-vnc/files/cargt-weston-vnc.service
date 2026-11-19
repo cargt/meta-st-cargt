@@ -1,0 +1,15 @@
+[Unit]
+Description=Mirror the Weston desktop over VNC (weston.ini for the VNC backend)
+# Runs as root before the user Weston session, after cargt-weston-spi-panel
+# (whose weston.ini it builds on); meta-st-cargt's weston.service drop-in
+# reads /run/cargt-weston/env.
+After=weston-checkgpu.service cargt-weston-spi-panel.service
+Before=weston-graphical-session.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/cargt-weston-vnc
+
+[Install]
+WantedBy=multi-user.target

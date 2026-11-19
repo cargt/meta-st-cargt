@@ -46,6 +46,7 @@ CORE_IMAGE_EXTRA_INSTALL += " \
     packagegroup-st-demo \
     \
     curl \
+    cargt-weston-vnc \
     util-linux \
     util-linux-lsblk \
     iperf3 \

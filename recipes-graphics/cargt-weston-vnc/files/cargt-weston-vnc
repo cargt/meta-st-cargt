@@ -1,0 +1,75 @@
+#!/bin/sh
+# Mirror the panel over VNC: write a copy of weston.ini that loads the VNC
+# backend next to DRM ([core] backend=drm,vnc) and makes the VNC output a
+# mirror of the connected display ([output] mirror-of), plus an environment
+# file that points $XDG_CONFIG_HOME at it (weston-init's user-unit drop-in
+# cargt-spi-panel.conf reads it). The VNC output stays off until a viewer
+# connects, so an idle board pays almost nothing.
+#
+# Runs as root from cargt-weston-vnc.service, after cargt-weston-spi-panel
+# and before the Weston session, and builds on the weston.ini that the SPI
+# panel script wrote, if any. Port 5900, TLS with a per-board key pair,
+# login as the user Weston runs as (weston). shared-seat: VNC drives the
+# board's own seat, because a Chromium kiosk ignores input from a second
+# seat.
+#
+# Off switch: touch /usr/local/weston-vnc/disabled, then reboot (or restart
+# this service and the Weston session).
+# Pick a display other than the first connected one: write its connector
+# name (e.g. HDMI-A-1) to /usr/local/weston-vnc/output.
+conf=/usr/local/weston-vnc
+dir=/run/cargt-weston
+# Frames per second sent to the viewer at most.
+refresh_rate=12
+
+[ -e "$conf/disabled" ] && exit 0
+# ST: Weston runs as the weston user, which must read the key pair. Make it
+# once per board on /usr/local (userfs, kept across RAUC updates).
+if [ ! -s "$conf/tls.key" ] || [ ! -s "$conf/tls.crt" ]; then
+    mkdir -p "$conf"
+    openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=$(hostname)" \
+        -keyout "$conf/tls.key" -out "$conf/tls.crt" 2>/dev/null || exit 0
+fi
+chown weston:weston "$conf/tls.key" "$conf/tls.crt"
+chmod 0600 "$conf/tls.key"
+
+output=$(cat "$conf/output" 2>/dev/null)
+if [ -z "$output" ]; then
+    for s in /sys/class/drm/card*-*/status; do
+        [ "$(cat "$s" 2>/dev/null)" = connected ] || continue
+        output=${s%/status}
+        output=${output##*/card[0-9]-}
+        break
+    done
+fi
+if [ -z "$output" ]; then
+    echo "cargt-weston-vnc: no connected display to mirror, VNC stays off" >&2
+    exit 0
+fi
+
+mkdir -p "$dir"
+base=/etc/xdg/weston/weston.ini
+[ -f "$dir/weston.ini" ] && base="$dir/weston.ini"
+
+sed -e '/^backends\{0,1\}=/d' -e '/^\[core\]/a backend=drm,vnc' "$base" > "$dir/weston.ini.new"
+if ! grep -q '^\[core\]' "$dir/weston.ini.new"; then
+    printf '[core]\nbackend=drm,vnc\n\n' | cat - "$dir/weston.ini.new" > "$dir/weston.ini.tmp"
+    mv "$dir/weston.ini.tmp" "$dir/weston.ini.new"
+fi
+cat >> "$dir/weston.ini.new" <<EOT
+
+[vnc]
+refresh-rate=$refresh_rate
+shared-seat=true
+tls-cert=$conf/tls.crt
+tls-key=$conf/tls.key
+
+[output]
+name=vnc
+mirror-of=$output
+EOT
+mv "$dir/weston.ini.new" "$dir/weston.ini"
+chmod 0755 "$dir"; chmod 0644 "$dir/weston.ini"
+echo "XDG_CONFIG_HOME=$dir" > "$dir/env"
+echo "cargt-weston-vnc: mirroring $output on port 5900"
+exit 0
