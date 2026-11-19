@@ -48,6 +48,16 @@ if [ -n "$(splash_pid)" ]; then
     log "psplash-drm still running after ${timeout} s, stopping it"
     kill $(splash_pid) 2>/dev/null
     sleep 0.5
+    if [ -n "$(splash_pid)" ]; then
+        kill -9 $(splash_pid) 2>/dev/null
+        sleep 0.2
+    fi
+    if [ -n "$(splash_pid)" ]; then
+        log "psplash-drm (pid $(splash_pid)) could not be stopped"
+        exit 0
+    fi
+    log "psplash-drm stopped"
+    exit 0
 fi
 log "psplash-drm gone after $((i / 10)).$((i % 10)) s"
 exit 0
