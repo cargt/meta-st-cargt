@@ -32,10 +32,16 @@ else
     echo ${PREVIOUS_HOST}-${MAC} > /etc/hostname
     hostnamectl hostname ${PREVIOUS_HOST}-${MAC}
     hostnamectl --transient hostname ${PREVIOUS_HOST}-${MAC}
-    if $(grep -q SendHostname /usr/lib/systemd/network/80-wired.network) ; then
-        sed -i "s|Hostname=.*$|Hostname=${PREVIOUS_HOST}-${MAC}|" /usr/lib/systemd/network/80-wired.network
-    else
-        echo "SendHostname=true" >> /usr/lib/systemd/network/80-wired.network
-        echo "Hostname=${PREVIOUS_HOST}-${MAC}" >> /usr/lib/systemd/network/80-wired.network
+    # Cargt: NetworkManager distros have no 80-wired.network (NetworkManager
+    # sends the hostname in its DHCP requests itself), so only touch the file
+    # where systemd-networkd's catch-all exists; appending to a missing file
+    # would create a .network file with no [Match] section.
+    if [ -f /usr/lib/systemd/network/80-wired.network ]; then
+        if $(grep -q SendHostname /usr/lib/systemd/network/80-wired.network) ; then
+            sed -i "s|Hostname=.*$|Hostname=${PREVIOUS_HOST}-${MAC}|" /usr/lib/systemd/network/80-wired.network
+        else
+            echo "SendHostname=true" >> /usr/lib/systemd/network/80-wired.network
+            echo "Hostname=${PREVIOUS_HOST}-${MAC}" >> /usr/lib/systemd/network/80-wired.network
+        fi
     fi
 fi

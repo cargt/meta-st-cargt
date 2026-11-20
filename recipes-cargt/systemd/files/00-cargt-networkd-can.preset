@@ -1,0 +1,11 @@
+# This machine has CAN (MACHINE_FEATURES "can"). NetworkManager can't set CAN
+# bit timing, so systemd-networkd runs, but only for the interfaces Cargt
+# ships .network files for (can0/can1, and ST's usb0 gadget). There is no
+# catch-all 80-wired.network on NetworkManager distros; NetworkManager owns
+# every other interface.
+#
+# systemd's SYSTEMD_AUTO_ENABLE for systemd-networkd is "disable" on
+# NetworkManager distros, so this preset is what enables it (the rootfs runs
+# "systemctl preset-all --preset-mode=enable-only"). It sorts before
+# systemd's own 90-systemd.preset, so it wins.
+enable systemd-networkd.service
