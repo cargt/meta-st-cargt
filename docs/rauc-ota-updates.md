@@ -282,7 +282,7 @@ interactive prompt with no recovery attempt.
   |---|---|---|
   | `get-primary` | `rauc status`, D-Bus | Prints the bank the next boot lands on: `bootcmd`'s bank, or `altbootcmd`'s if bootcount is already past `bootlimit`. |
   | `get-state X` | `rauc status`, D-Bus, and the status fetch inside `mark-good` | Prints `bad` if X is in `rauc_bad`, or X is `bootcmd`'s bank, not running, and its trial is exhausted; otherwise `good`. No writes. |
-  | `set-primary X` | `rauc install` after writing; `rauc status mark-active` | `bootcmd`→X, `altbootcmd`→other, `bootlimit=3`, `bootcount=0`, `upgrade_available=1` (0 if X is the running bank), removes X from `rauc_bad`. If TF-A's FIP trial counter is at 1 it defers instead (see below). |
+  | `set-primary X` | `rauc install` after writing; `rauc status mark-active` | `bootcmd`→X, `altbootcmd`→other, `bootlimit=3`, `bootcount=0`, `upgrade_available=1` (0 if X is the running bank), removes X from `rauc_bad`. If X isn't running, it also puts X's FIP into FWU trial, as long as X's bootfs already says `rauc.slot=X`. That's always true for `mark-active`. During `rauc install` into B the bootfs isn't patched yet, so `post-install.sh` arms the trial instead. If X is the running bank (`mark-active booted`), it FWU-accepts X, which cancels a pending trial of the other bank (unless TF-A is already running the other bank's FIP). It refuses a bank with no ext4 rootfs. If TF-A's FIP trial counter is at 1 it defers instead (see below). |
   | `set-state X good` | `rauc status mark-good` (`rauc-mark-good.service`) | X running: FWU-accept X, resync `bootcmd`/`altbootcmd` to X, disarm; if we got here by fallback (trial exhausted), also adds the failed bank to `rauc_bad`. If an install into the other bank is pending and not yet booted, only clears X's bad mark (a manual `mark-good` before the reboot doesn't cancel the update). X not running: only clears X's bad mark. |
   | `set-state X bad` | `rauc install` (target, before writing); `rauc status mark-bad` | X not running: adds X to `rauc_bad`, re-baselines on the running bank (cancels a pending boot into X). X running: switches to the other bank (FWU-accepted, no trial) — refused if the other bank is in `rauc_bad` or has no ext4 superblock on its rootfs (e.g. the empty `-b` bank of a freshly flashed board). |
   | `arm-pending` | `cargt-rauc-arm-pending.service`, after `rauc-mark-good` on every boot | Finishes a deferred install: if `cargt_arm_pending` names a bank, TF-A booted the running bank's own FIP and its counter is above 1, FWU-trial the pending bank (as `post-install.sh` would have), arm U-Boot's trial and reboot. Cancels it if the bank is running, bad or empty. |
@@ -984,7 +984,7 @@ rauc status --detailed                 # read-only: never accepts/disarms anythi
 rauc status mark-good                  # accept the running (trial) bank
 rauc status mark-bad other             # cancel a pending, not-yet-booted install
 rauc status mark-bad booted            # switch to the other bank on next boot
-rauc status mark-active other          # make the other bank primary (arms a trial)
+rauc status mark-active other          # make the other bank primary (arms a U-Boot and a TF-A FIP trial)
 /usr/lib/rauc/st-boot-script.sh get-primary      # bank the next boot lands on
 /usr/lib/rauc/st-boot-script.sh get-state B      # good | bad
 fw_printenv bootcmd altbootcmd upgrade_available bootcount bootlimit rauc_bad

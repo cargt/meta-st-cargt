@@ -13,7 +13,10 @@ into it once, falling back to the previous slot if it doesn't reach a good
 boot (see st-boot-script.sh set-state / rauc-mark-good.service).
 
 RAUC runs this AFTER st-boot-script.sh set-primary has already pointed
-U-Boot's bootcmd at the new slot.
+U-Boot's bootcmd at the new slot. set-primary only arms the FWU trial
+itself when the slot's bootfs already says rauc.slot=<slot> (true for A,
+whose bundle content is A-flavored; not yet for B), so for B the FWU
+trial is armed here, after the patch.
 
 Also stops the weston graphical session before returning. rauc-hawkbit-
 updater's post_update_reboot calls the raw reboot(2) syscall directly
