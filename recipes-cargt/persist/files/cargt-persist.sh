@@ -20,9 +20,13 @@ import_nm() {
     for f in "$1"/etc/NetworkManager/system-connections/*; do
         [ -f "$f" ] && [ ! -L "$f" ] || continue
         [ -e "$SHIPPED/${f##*/}" ] && continue
-        [ -e "$NM/${f##*/}" ] || cp -p "$f" "$NM/"
+        [ -e "$NM/${f##*/}" ] && continue
+        cp -pP "$f" "$NM/" && copied=$((copied + 1))
     done
 }
+
+# import_nm and import_ssh count the files they copy here.
+copied=0
 
 # Seed the userfs SSH host keys from <root>/etc/ssh, if it has any and
 # userfs has none yet. Only the ECDSA and Ed25519 keys: those are the ones
@@ -34,8 +38,10 @@ import_ssh() {
     ls $S/ssh_host_*_key >/dev/null 2>&1 && return 0
     has_ssh_keys "$1" || return 0
     for k in "$1"/etc/ssh/ssh_host_ecdsa_key "$1"/etc/ssh/ssh_host_ed25519_key; do
-        [ -f "$k" ] || continue
-        cp -p "$k" "$S/"; [ -f "$k.pub" ] && cp -p "$k.pub" "$S/"
+        # Never follow a symlink out of the other slot's /etc/ssh.
+        [ -f "$k" ] && [ ! -L "$k" ] || continue
+        cp -pP "$k" "$S/" && copied=$((copied + 1))
+        [ -f "$k.pub" ] && [ ! -L "$k.pub" ] && cp -pP "$k.pub" "$S/"
     done
 }
 
@@ -59,12 +65,14 @@ import_other_slot() {
     [ -b "$dev" ] || return 0
     mnt=$(mktemp -d /run/cargt-persist.XXXXXX) || return 0
     if mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$dev" "$mnt" 2>/dev/null; then
+        copied=0
         import_nm "$mnt"
         import_ssh "$mnt"
         umount "$mnt"
-        echo "imported NetworkManager profiles and SSH host keys from rootfs-$other" | systemd-cat -t cargt-persist
+        [ $copied = 0 ] || echo "imported $copied NetworkManager profile(s) and SSH host key(s) from rootfs-$other" | systemd-cat -t cargt-persist
     fi
-    rmdir "$mnt"
+    # /run is tmpfs: if umount failed, the directory goes away at reboot.
+    rmdir "$mnt" 2>/dev/null
     touch $STAMP
 }
 
