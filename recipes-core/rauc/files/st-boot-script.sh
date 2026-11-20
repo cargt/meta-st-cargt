@@ -81,10 +81,21 @@ valid_bootname() {
 
 # FIP bank TF-A BL2 really booted, as A or B (empty if unreadable). BL2
 # records its FWU boot index in TAMP backup register 48 (byte 0xc0 of the
-# TAMP nvram, bits [3:0]); scarthgap and wrynose TF-A both use it, and
-# U-Boot reads the same register (fwu_plat_get_bootidx). It can differ from
-# rauc.slot: when a new FIP fails its TF-A trial, BL2 falls back to the old
-# FIP bank while U-Boot's env still boots the new rootfs.
+# TAMP nvram, bits [3:0]); scarthgap and wrynose TF-A both use it. U-Boot's
+# reader of the same field, fwu_plat_get_bootidx() in
+# board/st/common/stm32mp_fwu.c, is only built with
+# CONFIG_FWU_MULTI_BANK_UPDATE, which our U-Boot patch 0007 disables. It can
+# differ from rauc.slot: when a new FIP fails its TF-A trial, BL2 falls back
+# to the old FIP bank while U-Boot's env still boots the new rootfs.
+#
+# 0x00 (bank A, counter 0) is ambiguous: it is what BL2 leaves after
+# falling back to bank A, but the stm32-tamp-nvram driver also returns 0
+# for a register outside the zones its access rights let Linux read. It
+# is kept as bank A on purpose. On rootfs B that makes mark-good revert to
+# A, which is a known-good bank; treating 0x00 as unknown would instead
+# accept a FIP B that may just have failed its trial. Register 48 is in a
+# zone Linux can read on every image we ship, so this only matters if the
+# TAMP zone setup in TF-A/OP-TEE changes.
 # CARGT_NVMEM_SYSFS overrides the sysfs path, for testing only.
 NVMEM_SYSFS=${CARGT_NVMEM_SYSFS:-/sys/bus/nvmem/devices}
 TAMP_NVRAM_NODE=nvram@46010100
@@ -250,6 +261,24 @@ cargt_arm_pending=
 EOF
 }
 
+# Start TF-A's FIP trial of $1 (FWU metadata: active $1, previous the
+# running bank). Callers arm U-Boot first (arm_env $1 1), so TF-A never
+# trials a FIP bank whose rootfs U-Boot won't boot:
+#  - env write fails: nothing has changed.
+#  - this metadata write fails, or power is lost before it: U-Boot boots
+#    $1's rootfs on the running bank's FIP, and mark-good there takes the
+#    "FIP failed its TF-A trial" branch, which reverts to the running bank.
+# The other order is not safe. TF-A would run FIP $1 under the running
+# bank's rootfs, and mark-good would then blame the running bank's FIP and
+# switch to $1. If the write fails, point U-Boot back at the running bank.
+arm_fwu_trial() {
+    local bank=$1
+    "$UPDATE_METADATA" "$(metadata_index "$bank")" "$(metadata_index "$current")" refuse > /dev/null && return 0
+    echo "FWU metadata write for bank $bank failed; pointing U-Boot back at bank $current" >&2
+    arm_env "$current" 0
+    return 1
+}
+
 cmd=$1
 current=$(current_bootname)
 if ! valid_bootname "$current"; then
@@ -302,6 +331,8 @@ set-primary)
         # bank, or TF-A would still run that bank's FIP on the next boot.
         # Not when TF-A already fell back to the other bank's FIP:
         # set-state ... good sorts that case out.
+        # Disarming goes TF-A first, then U-Boot: the reverse of arming,
+        # for the same reason (see arm_fwu_trial).
         fip=$(booted_fip_bank)
         if [ -z "$fip" ] || [ "$fip" = "$current" ]; then
             idx=$(metadata_index "$current")
@@ -333,12 +364,13 @@ cargt_arm_pending=$bank
 EOF
         exit $?
     fi
+    # U-Boot first, then TF-A (see arm_fwu_trial).
+    arm_env "$bank" 1 || exit 1
     if bootfs_names_bank "$bank"; then
-        "$UPDATE_METADATA" "$(metadata_index "$bank")" "$(metadata_index "$current")" refuse > /dev/null || exit 1
+        arm_fwu_trial "$bank" || exit 1
     else
         echo "set-primary: bank $bank's bootfs doesn't boot rauc.slot=$bank yet; leaving the FWU trial to post-install.sh" >&2
     fi
-    arm_env "$bank" 1
     ;;
 
 arm-pending)
@@ -367,8 +399,8 @@ arm-pending)
         echo "arm-pending: bank $bank stays pending (FIP bank ${fip:-?}, trial counter ${count:-?})" >&2
         exit 0
     fi
-    "$UPDATE_METADATA" "$(metadata_index "$bank")" "$(metadata_index "$current")" refuse > /dev/null || exit 1
     arm_env "$bank" 1 || exit 1
+    arm_fwu_trial "$bank" || exit 1
     echo "arm-pending: armed bank $bank, rebooting into it"
     # Same reason as post-install.sh: weston must be gone before the GPU
     # driver shuts down.
@@ -459,6 +491,16 @@ set-state)
             # earlier install not yet rebooted into), cancel it so a
             # half-written bank can never be booted; set-primary re-arms it
             # once the new write completes.
+            # Not while TF-A runs bank $bank's FIP under this rootfs (a FIP
+            # fallback, whether or not mark-good has reverted it yet):
+            # commit_baseline would accept FIP $current, which just failed
+            # its TF-A trial, and the install would overwrite the bank whose
+            # firmware did boot. The next boot sorts it out; install after it.
+            fip=$(booted_fip_bank)
+            if [ -n "$fip" ] && [ "$fip" != "$current" ]; then
+                echo "set-state: rootfs $current is running on FIP bank $fip; reboot before installing into bank $bank" >&2
+                exit 1
+            fi
             commit_baseline "$current" "$(bad_list add "$bank")"
         fi
         ;;
