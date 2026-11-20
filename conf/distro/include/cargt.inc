@@ -114,3 +114,16 @@ DISTRO_EXTRA_RRECOMMENDS:append = " ${@bb.utils.contains('COMBINED_FEATURES', 'i
 # an image that wants nmtui asks for networkmanager-nmtui by name.
 PACKAGECONFIG:append:pn-networkmanager = " modemmanager ppp nmtui"
 RRECOMMENDS:networkmanager:remove:pn-networkmanager = "networkmanager-nmtui"
+
+# NetworkManager owns Ethernet on NetworkManager distros, so drop oe-core's
+# catch-all 80-wired.network (DHCP on every Ethernet link, default route
+# metric 10). systemd-networkd still runs on machines with CAN, and without
+# this file it ran DHCP on the same ports as NetworkManager and took the
+# default route (and on a USB modem's ECM port, sent traffic over the SIM).
+PACKAGECONFIG:remove:pn-systemd-conf = "${@bb.utils.contains('DISTRO_FEATURES', 'networkmanager', 'dhcp-ethernet', '', d)}"
+
+# dnsmasq is installed for NetworkManager's ipv4.method=shared, which runs its
+# own dnsmasq per connection. The stock dnsmasq.service with the stock config
+# binds 0.0.0.0:53 on every interface, which makes NetworkManager's instance
+# fail ("Address already in use"), so it stays off unless a product enables it.
+SYSTEMD_AUTO_ENABLE:dnsmasq:pn-dnsmasq = "disable"
