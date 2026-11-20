@@ -194,6 +194,25 @@ bank_has_rootfs() {
     [ "$magic" = "53ef" ]
 }
 
+# True if bank $1's bootfs boots its own rootfs, i.e. every extlinux.conf on
+# it says rauc.slot=$1. The bundle's bootfs image always says rauc.slot=A,
+# and post-install.sh patches it when it installs into B. set-primary uses
+# this to tell `rauc status mark-active` (the bank is complete) from the
+# set-primary that `rauc install` runs before post-install.sh has patched it.
+bootfs_names_bank() {
+    local bank=$1 dev mnt slots
+    dev="$PART_PREFIX/bootfs-$(echo "$bank" | tr 'AB' 'ab')"
+    mnt=$(mktemp -d /tmp/cargt-bootfs.XXXXXX) || return 1
+    if ! mount -t ext4 -o ro,noload "$dev" "$mnt" 2> /dev/null; then
+        rmdir "$mnt"
+        return 1
+    fi
+    slots=$(find "$mnt" -name extlinux.conf -exec grep -ohE 'rauc\.slot=[AB]' {} + 2> /dev/null | sort -u)
+    umount "$mnt"
+    rmdir "$mnt"
+    [ "$slots" = "rauc.slot=$bank" ]
+}
+
 # Make $1 the confirmed-good baseline: accept it in FWU metadata (both
 # indexes equal ends TF-A's own trial tracking), point bootcmd at it and
 # altbootcmd at the other bank, disarm the bootcount safety net. $2 is the
@@ -264,18 +283,34 @@ get-state)
     ;;
 
 set-primary)
-    # Called by rauc right after writing BOOTNAME. Arms a real trial when
-    # BOOTNAME isn't the running bank: bootcmd -> BOOTNAME, altbootcmd ->
-    # the current (known-good) bank, bootcount armed, so U-Boot falls back
-    # automatically if BOOTNAME never reaches set-state ... good within
-    # bootlimit attempts. (TF-A's own trial state is armed separately, by
-    # post-install.sh, which rauc runs after this.)
+    # Called by rauc right after writing BOOTNAME, and by `rauc status
+    # mark-active`. Arms a real trial when BOOTNAME isn't the running bank:
+    # bootcmd -> BOOTNAME, altbootcmd -> the current (known-good) bank,
+    # bootcount armed, so U-Boot falls back automatically if BOOTNAME never
+    # reaches set-state ... good within bootlimit attempts.
+    #
+    # TF-A's FIP bank has to switch too. Otherwise BL2 keeps running the
+    # current bank's FIP under BOOTNAME's rootfs, and mark-good then rejects
+    # BOOTNAME as a failed FIP. For mark-active nothing else arms it, so
+    # set-primary does, once BOOTNAME's bootfs is complete (see
+    # bootfs_names_bank). During `rauc install` into B the bootfs isn't
+    # patched yet, and post-install.sh arms the FWU trial after patching it.
     bank=$2
     valid_bootname "$bank" || { echo "set-primary: unknown bootname '$bank'" >&2; exit 1; }
     if [ "$bank" = "$current" ]; then
+        # mark-active booted: also cancel a pending FWU trial of the other
+        # bank, or TF-A would still run that bank's FIP on the next boot.
+        # Not when TF-A already fell back to the other bank's FIP:
+        # set-state ... good sorts that case out.
+        fip=$(booted_fip_bank)
+        if [ -z "$fip" ] || [ "$fip" = "$current" ]; then
+            idx=$(metadata_index "$current")
+            "$UPDATE_METADATA" "$idx" "$idx" accept > /dev/null || exit 1
+        fi
         arm_env "$bank" 0
         exit $?
     fi
+    bank_has_rootfs "$bank" || { echo "set-primary: bank $bank holds no rootfs" >&2; exit 1; }
     # BL2 decrements its FIP trial counter on every boot of a bank in
     # trial and refills it to 4 only when it boots an accepted bank, so
     # updates installed back to back (each reboot is a trial boot) drain
@@ -297,6 +332,11 @@ rauc_bad=$(bad_list del "$bank")
 cargt_arm_pending=$bank
 EOF
         exit $?
+    fi
+    if bootfs_names_bank "$bank"; then
+        "$UPDATE_METADATA" "$(metadata_index "$bank")" "$(metadata_index "$current")" refuse > /dev/null || exit 1
+    else
+        echo "set-primary: bank $bank's bootfs doesn't boot rauc.slot=$bank yet; leaving the FWU trial to post-install.sh" >&2
     fi
     arm_env "$bank" 1
     ;;
