@@ -375,7 +375,15 @@ just kept silently feeding the watchdog through the entire hang,
 forever. **Fixed** by adding
 `# CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED is not set` to
 `cargt_rauc_kernel_config_mods.config` (gated on the RAUC feature, since
-a non-RAUC board doesn't need this behavior changed). **Confirmed working
+a non-RAUC board doesn't need this behavior changed). *Superseded since:*
+an unbounded auto-feed was the problem, not the auto-feed itself. A
+watchdog left unfed through the initrd also reset boards whose first
+boot legitimately took longer than the 32 s timeout (e2fsck and resize of
+a large userfs), so `cargt_watchdog_hardening_kernel_config_mods.config`
+now sets `CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED=y` with
+`CONFIG_WATCHDOG_OPEN_TIMEOUT=120`: the kernel feeds the watchdog for at
+most 120 s, and a hang before systemd still resets the board about 150 s
+in. The RAUC fragment no longer touches it. **Confirmed working
 on real hardware**: after deploying the fixed kernel, the identical
 corrupted-`root=` sabotage now reliably triggers
 `E/TC Panic 'Watchdog' at .../stm32_iwdg_it_handler` (OP-TEE's own
@@ -558,8 +566,8 @@ RAUC A/B OTA update cycle confirmed working on the SD card.
 | `recipes-bsp/u-boot/u-boot-stm32mp/0008-reset-distro_bootpart-around-scan_dev_for_boot_part.patch` | Fixes the autoboot partition-scan drift bug (§3.7) — clears `distro_bootpart` before and after `scan_dev_for_boot_part`'s loop |
 | `recipes-bsp/trusted-firmware-a/tf-a-stm32mp/0002-add-logs-for-demo-purpose.patch` | NOTICE-level bank-selection logging, for visibility during bring-up (drop for production) |
 | `recipes-bsp/u-boot/libubootenv/<machine>/fw_env.config` | A/B machines point at `/run/cargt-part/u-boot-env`, not `/dev/disk/by-partlabel/u-boot-env` (§2.4); other machines keep by-partlabel |
-| `recipes-kernel/linux/linux-stm32mp/6.6/cargt_rauc_kernel_config_mods.config` | `CONFIG_BLK_DEV_LOOP`, `CONFIG_SQUASHFS`, `CONFIG_MD`, `CONFIG_BLK_DEV_DM`, `CONFIG_BLK_DEV_NBD`, `CONFIG_DM_VERITY`, `CONFIG_CRYPTO_SHA256` — required for RAUC's dm-verity bundle format; also `# CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED is not set` (§2.5's root cause #2) |
-| `recipes-kernel/linux/linux-stm32mp/6.6/cargt_watchdog_hardening_kernel_config_mods.config` | `CONFIG_DETECT_HUNG_TASK` + `CONFIG_BOOTPARAM_HUNG_TASK_PANIC` + `CONFIG_WQ_WATCHDOG` (§3.8) — applied unconditionally, not RAUC-gated, since it benefits any board with a hardware watchdog armed |
+| `recipes-kernel/linux/linux-stm32mp/6.6/cargt_rauc_kernel_config_mods.config` | `CONFIG_BLK_DEV_LOOP`, `CONFIG_SQUASHFS`, `CONFIG_MD`, `CONFIG_BLK_DEV_DM`, `CONFIG_BLK_DEV_NBD`, `CONFIG_DM_VERITY`, `CONFIG_CRYPTO_SHA256` — required for RAUC's dm-verity bundle format |
+| `recipes-kernel/linux/linux-stm32mp/6.6/cargt_watchdog_hardening_kernel_config_mods.config` | `CONFIG_DETECT_HUNG_TASK` + `CONFIG_BOOTPARAM_HUNG_TASK_PANIC` + `CONFIG_WQ_WATCHDOG` (§3.8), and `CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED=y` with `CONFIG_WATCHDOG_OPEN_TIMEOUT=120` (§2.5) — applied unconditionally, not RAUC-gated, since it benefits any board with a hardware watchdog armed |
 | `recipes-kernel/linux/linux-stm32mp/6.6/0010-serial-stm32-fix-break_ctl-pm_runtime-race.patch`, `0012-bluetooth-btnxpuart-stop-ps-timer-work-before-close.patch` | The Bluetooth power-save race fix (`0012`) and its predecessor (`0010`, kept but not sufficient alone — see §3.8) |
 | `recipes-core/rauc/rauc_%.bbappend` + `files/0001-support-bin-extension.patch` | Patches RAUC's `update_handler.c` so it accepts `*.bin` images as `raw` slot type (needed for the fip binary). Applied unconditionally (harmless without A/B) |
 | `recipes-core/rauc/rauc-conf.bbappend` + `files/<machine>/system.conf`, `files/post-install.sh`, `files/st-boot-script.sh`, `files/ca.cert.pem` | The actual RAUC config + custom bootloader backend (§2.5) + post-install patching logic (§2.3) — `system.conf` is per-machine (only its `compatible=` line differs), one subdirectory per board. Only installed on A/B machines; others get meta-rauc's stock example config. `PACKAGE_ARCH = MACHINE_ARCH` |
@@ -1341,7 +1349,8 @@ good.
     the kernel silently auto-feed the watchdog through any pre-systemd
     hang. **Fixed and confirmed on real hardware**: the identical
     corrupted-`root=` sabotage now reliably triggers a watchdog panic
-    and clean reset ~20-30s into the hang.
+    and clean reset ~20-30s into the hang. (Since replaced by a bounded
+    auto-feed, `CONFIG_WATCHDOG_OPEN_TIMEOUT=120`, see §2.5.)
   - A separate, unrelated U-Boot autoboot partition-scan bug
     (`distro_bootpart` never resets, drifting to the wrong partition
     across boots) was found and fixed with a real patch
