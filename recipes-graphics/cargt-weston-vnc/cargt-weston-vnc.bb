@@ -11,12 +11,14 @@ inherit systemd allarch
 SRC_URI = " \
     file://cargt-weston-vnc \
     file://cargt-weston-vnc.service \
+    file://cargt-vnc.conf \
 "
 S = "${UNPACKDIR}"
 
 do_install() {
     install -Dm 0755 ${UNPACKDIR}/cargt-weston-vnc ${D}${libexecdir}/cargt-weston-vnc
     install -Dm 0644 ${UNPACKDIR}/cargt-weston-vnc.service ${D}${systemd_system_unitdir}/cargt-weston-vnc.service
+    install -Dm 0644 ${UNPACKDIR}/cargt-vnc.conf ${D}${systemd_user_unitdir}/weston.service.d/cargt-vnc.conf
 }
 
 SYSTEMD_SERVICE:${PN} = "cargt-weston-vnc.service"
@@ -24,8 +26,8 @@ SYSTEMD_SERVICE:${PN} = "cargt-weston-vnc.service"
 FILES:${PN} = " \
     ${libexecdir}/cargt-weston-vnc \
     ${systemd_system_unitdir}/cargt-weston-vnc.service \
+    ${systemd_user_unitdir}/weston.service.d/cargt-vnc.conf \
 "
 
-# weston-init's user-unit drop-in (cargt-spi-panel.conf) reads the env file
-# this writes.
+# weston-init: the user weston.service that cargt-vnc.conf extends.
 RDEPENDS:${PN} = "weston-vnc weston-init openssl-bin"
