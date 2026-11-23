@@ -1,0 +1,20 @@
+[Unit]
+Description=Teleport Service
+Documentation=https://goteleport.com/docs/
+Wants=network-online.target
+After=network-online.target
+# Only on a node that has been enrolled: the join step writes /etc/teleport.yaml
+ConditionPathExists=/etc/teleport.yaml
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=5
+EnvironmentFile=-/etc/default/teleport
+ExecStart=@BINDIR@/teleport start --config /etc/teleport.yaml --pid-file=/run/teleport.pid
+ExecReload=/bin/kill -HUP $MAINPID
+PIDFile=/run/teleport.pid
+LimitNOFILE=524288
+
+[Install]
+WantedBy=multi-user.target

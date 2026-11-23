@@ -4,11 +4,20 @@ LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/Apache-2.0;md5=89aea4e17d99a7ca
 SUMMARY = "Teleport Client"
 FILE_NAME = "teleport-v${PV}-linux-arm64-bin.tar.gz"
 
-SRC_URI = "https://cdn.teleport.dev/${FILE_NAME}"
+SRC_URI = "https://cdn.teleport.dev/${FILE_NAME} \
+           file://teleport.service \
+"
 
 SRC_URI[sha256sum] = "443198d1e13ee3dcff6c89401ddd1fbc941b13a90ea1d9a5a20ab2929247c135"
 
 S = "${UNPACKDIR}/teleport"
+
+inherit systemd
+
+# Starts only once /etc/teleport.yaml exists (ConditionPathExists), so an
+# image that has not been enrolled leaves it inactive.
+SYSTEMD_SERVICE:${PN} = "teleport.service"
+SYSTEMD_AUTO_ENABLE:${PN} = "enable"
 
 # Prebuilt arm64 binaries only
 COMPATIBLE_HOST = "aarch64.*-linux"
@@ -27,10 +36,16 @@ do_install() {
     install -m 0755 ${S}/tbot ${D}${bindir}
 
     install -d ${D}/var/lib/teleport
+
+    install -d ${D}${systemd_system_unitdir}
+    sed -e 's#@BINDIR@#${bindir}#' ${UNPACKDIR}/teleport.service \
+        > ${D}${systemd_system_unitdir}/teleport.service
+    chmod 0644 ${D}${systemd_system_unitdir}/teleport.service
 }
 
 FILES:${PN} = "${bindir}/teleport \
 /var/lib/teleport \
+${systemd_system_unitdir}/teleport.service \
 "
 FILES:${PN}-tctl = "${bindir}/tctl"
 FILES:${PN}-tsh = "${bindir}/tsh"
