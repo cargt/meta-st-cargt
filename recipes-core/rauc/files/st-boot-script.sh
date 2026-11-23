@@ -496,8 +496,17 @@ set-state)
             # commit_baseline would accept FIP $current, which just failed
             # its TF-A trial, and the install would overwrite the bank whose
             # firmware did boot. The next boot sorts it out; install after it.
+            # The exception is the bad-rootfs rollback that mark-good has
+            # already handled: TF-A ran FIP $bank fine but its rootfs never
+            # reached mark-good, so mark-good marked $bank bad and pointed
+            # U-Boot and the FWU metadata back at $current. TAMP keeps
+            # reporting FIP $bank until the next reboot, but FIP $current is
+            # the accepted one and overwriting $bank is what the user wants.
             fip=$(booted_fip_bank)
-            if [ -n "$fip" ] && [ "$fip" != "$current" ]; then
+            if [ -n "$fip" ] && [ "$fip" != "$current" ] &&
+               ! { [ "$(bootcmd_bootname)" = "$current" ] &&
+                   is_marked_bad "$fip" && ! is_marked_bad "$current" &&
+                   [ "$(getenv upgrade_available)" != "1" ]; }; then
                 echo "set-state: rootfs $current is running on FIP bank $fip; reboot before installing into bank $bank" >&2
                 exit 1
             fi
