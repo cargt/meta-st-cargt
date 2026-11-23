@@ -2,17 +2,24 @@
 Description=Teleport Service
 Documentation=https://goteleport.com/docs/
 Wants=network-online.target
-After=network-online.target
-# Only on a node that has been enrolled: the join step writes /etc/teleport.yaml
-ConditionPathExists=/etc/teleport.yaml
+After=network-online.target @AFTER@
+# Config and node identity live on storage that both A/B rootfs slots share,
+# so an enrolled node stays in the cluster across updates. The unit does
+# nothing until the node is enrolled (the config exists).
+RequiresMountsFor=@PERSIST_DIR@
+ConditionPathExists=@PERSIST_DIR@/teleport.yaml
 
 [Service]
 Type=simple
 Restart=always
 RestartSec=5
 EnvironmentFile=-/etc/default/teleport
-ExecStart=@BINDIR@/teleport start --config /etc/teleport.yaml --pid-file=/run/teleport.pid
-ExecReload=/bin/kill -HUP $MAINPID
+# /var/lib/teleport (the default data_dir) links here.
+ExecStartPre=/usr/bin/install -d -m 0700 @PERSIST_DIR@/data
+ExecStart=@BINDIR@/teleport start --config @PERSIST_DIR@/teleport.yaml --pid-file=/run/teleport.pid
+# As upstream: SIGHUP makes teleport restart gracefully under a new PID,
+# so signal whatever the PID file names now, not the PID systemd started.
+ExecReload=@BINDIR@/pkill -HUP -L -F /run/teleport.pid
 PIDFile=/run/teleport.pid
 LimitNOFILE=524288
 

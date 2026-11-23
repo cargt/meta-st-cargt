@@ -22,6 +22,16 @@ SYSTEMD_AUTO_ENABLE:${PN} = "enable"
 # Prebuilt arm64 binaries only
 COMPATIBLE_HOST = "aarch64.*-linux"
 
+# Enrollment state goes on userfs (/usr/local), which both RAUC rootfs slots
+# share, next to what cargt-persist keeps there.
+# Write the node config to ${TELEPORT_PERSIST_DIR}/teleport.yaml; the default
+# data_dir /var/lib/teleport links to ${TELEPORT_PERSIST_DIR}/data.
+TELEPORT_PERSIST_DIR ?= "/usr/local/teleport"
+TELEPORT_UNIT_AFTER ?= ""
+
+# ExecReload uses procps pkill (-F/-L); busybox pkill lacks them.
+RDEPENDS:${PN} += "procps"
+
 # Disable already-stripped as it is not needed
 INSANE_SKIP:${PN} += "already-stripped"
 INSANE_SKIP:${PN}-tbot += "ldflags"
@@ -35,16 +45,20 @@ do_install() {
     install -m 0755 ${S}/tsh ${D}${bindir}
     install -m 0755 ${S}/tbot ${D}${bindir}
 
-    install -d ${D}/var/lib/teleport
+    install -d ${D}${localstatedir}/lib
+    ln -s ${TELEPORT_PERSIST_DIR}/data ${D}${localstatedir}/lib/teleport
 
     install -d ${D}${systemd_system_unitdir}
-    sed -e 's#@BINDIR@#${bindir}#' ${UNPACKDIR}/teleport.service \
+    sed -e 's#@BINDIR@#${bindir}#g' \
+        -e 's#@PERSIST_DIR@#${TELEPORT_PERSIST_DIR}#g' \
+        -e 's#@AFTER@#${TELEPORT_UNIT_AFTER}#' -e 's# *$##' \
+        ${UNPACKDIR}/teleport.service \
         > ${D}${systemd_system_unitdir}/teleport.service
     chmod 0644 ${D}${systemd_system_unitdir}/teleport.service
 }
 
 FILES:${PN} = "${bindir}/teleport \
-/var/lib/teleport \
+${localstatedir}/lib/teleport \
 ${systemd_system_unitdir}/teleport.service \
 "
 FILES:${PN}-tctl = "${bindir}/tctl"
