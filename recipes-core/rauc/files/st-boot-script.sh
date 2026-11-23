@@ -245,8 +245,9 @@ EOF
 }
 
 # Arm a real trial of $1 in U-Boot's env (the FWU metadata side is armed
-# separately, by post-install.sh or arm-pending): bootcmd -> $1, altbootcmd
-# -> the other bank, bootcount armed. $2 is upgrade_available (0 when $1 is
+# separately: by arm_fwu_trial from set-primary or arm-pending, or by
+# post-install.sh): bootcmd -> $1, altbootcmd -> the other bank, bootcount
+# armed. $2 is upgrade_available (0 when $1 is
 # the running bank). Cancels any deferred arm.
 arm_env() {
     local bank=$1 trial=$2
@@ -400,7 +401,14 @@ arm-pending)
         exit 0
     fi
     arm_env "$bank" 1 || exit 1
-    arm_fwu_trial "$bank" || exit 1
+    if ! arm_fwu_trial "$bank"; then
+        # arm_fwu_trial put U-Boot back on $current, which also cleared
+        # cargt_arm_pending. Keep the update pending so the next boot
+        # retries it instead of dropping it.
+        echo "cargt_arm_pending=$bank" | setenv_atomic
+        echo "arm-pending: bank $bank stays pending, retrying on the next boot" >&2
+        exit 1
+    fi
     echo "arm-pending: armed bank $bank, rebooting into it"
     # Same reason as post-install.sh: weston must be gone before the GPU
     # driver shuts down.
