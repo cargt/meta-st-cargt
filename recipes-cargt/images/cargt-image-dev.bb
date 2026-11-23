@@ -74,6 +74,7 @@ CORE_IMAGE_EXTRA_INSTALL += " \
     ${@bb.utils.contains('COMBINED_FEATURES', 'rauc', 'rauc-web-updater','', d)} \
     cargt-persist \
     kernel-modules \
+    kernel-module-gud \
     kernel-devsrc \
     udev-extraconf \
     "

@@ -20,11 +20,16 @@ KERNEL_CONFIG_FRAGMENTS:append = " ${@bb.utils.contains('COMBINED_FEATURES', 'ra
 # unaffected systemd main loop. Apply unconditionally.
 KERNEL_CONFIG_FRAGMENTS:append = " ${UNPACKDIR}/fragments/features/${LINUX_VERSION}/cargt_watchdog_hardening_kernel_config_mods.config "
 
+# Generic USB Display (GUD) driver, as a module on every machine; only
+# cargt-image-dev installs it (kernel-module-gud).
+KERNEL_CONFIG_FRAGMENTS:append = " ${UNPACKDIR}/fragments/features/${LINUX_VERSION}/cargt_usb_display_kernel_config_mods.config "
+
 SRC_URI += "file://${LINUX_VERSION}/cargt_00365_kernel_config_mods.config;subdir=fragments/features \
             file://${LINUX_VERSION}/cargt_00395_kernel_config_mods.config;subdir=fragments/features \
             file://${LINUX_VERSION}/cargt_00393_kernel_config_mods.config;subdir=fragments/features \
             file://${LINUX_VERSION}/cargt_rauc_kernel_config_mods.config;subdir=fragments/features \
             file://${LINUX_VERSION}/cargt_watchdog_hardening_kernel_config_mods.config;subdir=fragments/features \
+            file://${LINUX_VERSION}/cargt_usb_display_kernel_config_mods.config;subdir=fragments/features \
             "
 
 # 00365 carrier board: display support
@@ -87,4 +92,5 @@ SRC_URI:class-devupstream += " file://${LINUX_VERSION}/cargt_00395_kernel_config
                                file://${LINUX_VERSION}/cargt_00365_kernel_config_mods.config;subdir=fragments/features \
                                file://${LINUX_VERSION}/cargt_00393_kernel_config_mods.config;subdir=fragments/features \
                                file://${LINUX_VERSION}/cargt_rauc_kernel_config_mods.config;subdir=fragments/features \
+                               file://${LINUX_VERSION}/cargt_usb_display_kernel_config_mods.config;subdir=fragments/features \
                                "
