@@ -1,0 +1,19 @@
+[Unit]
+Description=Grow the root filesystem to fill its partition
+Documentation=man:systemd-growfs(8)
+# Runs on every boot: the first boot after a factory flash and the first
+# boot into a slot RAUC just wrote both start with a small filesystem.
+# Once it fills the partition, systemd-growfs only logs and exits.
+DefaultDependencies=no
+After=systemd-remount-fs.service local-fs.target
+Before=shutdown.target
+Conflicts=shutdown.target
+ConditionPathIsReadWrite=/
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/systemd/systemd-growfs /
+
+[Install]
+WantedBy=multi-user.target

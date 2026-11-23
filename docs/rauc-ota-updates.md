@@ -577,6 +577,7 @@ RAUC A/B OTA update cycle confirmed working on the SD card.
 | `recipes-core/systemd/cargt-device-symlinks_1.0.bb` | The `/run/cargt-part/` symlink service (§2.4) |
 | `recipes-core/systemd/systemd-mount-partitions.bbappend` | Adds `-a` suffix to bootfs/vendorfs/rootfs in `MOUNT_PARTITIONS_LIST` (not userfs), A/B machines only |
 | `recipes-core/udev/udev-extraconf_%.bbappend` + `files/cargt-ab-partitions.ignorelist` | Excludes A/B partitions (eMMC `mmcblk1p1`–`p11`, SD card `mmcblk0p1`–`p13`; §3.5) from udev's generic auto-mounter — without this, the automounter races RAUC for exclusive access to the inactive slot ("Device or resource busy") |
+| `recipes-cargt/growfs-root/cargt-growfs-root.bb` | Grows `/` online with `systemd-growfs` on every boot so the rootfs ext4 fills its A/B slot; a no-op once it does (§3.6) |
 | `recipes-st/initrd/initrd-boot/0002-skip-first-boot-resize-for-fixed-size-ab-partitions.patch` | Skips `init-resize.sh`'s fsck/resize for `root*`/`vendor*`/`boot*` — those partitions are fixed-size, only `user*` needs it |
 | `recipes-st/initrd/initrd-boot/0004-skip-userfs-resize-if-already-done.patch`, `0005-dont-mark-userfs-resized-from-the-initrd.patch` | `0004` gives `init-resize.sh`'s `userfs` case the same persistent-marker check as `resize-helper` (§3.6); `0005` stops it from also *writing* that marker, since it always runs first and was winning the race to mark the job done before `resize-helper.service`'s real SD card fix ever got a chance (§3.6) |
 | `recipes-bsp/tools/resize-helper/0002-skip-fixed-size-ab-partitions.patch`, `0003-skip-userfs-resize-if-already-done.patch`, `0004-extend-userfs-gpt-partition-before-growing-it.patch` | Same idea for the other first-boot resize script; `0003` records a marker **on userfs itself** (not in `/etc`, which every OTA update reflashes) so the slow `e2fsck -c` bad-blocks pass only ever runs once; `0004` extends `userfs`'s GPT partition before growing it — the actual mechanical fix for the SD card `userfs`-stuck-at-200M bug (§3.6). All three are applied on A/B machines only — `0004` is written on top of `0003` and doesn't apply to the stock script |
@@ -791,6 +792,22 @@ into the image itself — it really is written live, this early, only by
 `init-resize.sh`). **Verified on hardware, both DUTs**: a completely
 fresh SD card write now grows `userfs` from 200M to ~21GB automatically
 on first boot, no manual intervention.
+
+**Rootfs never filled its slot (fixed 2026-11).** The partitions are
+fixed-size, but the ext4 inside them is not: it is built at content ×
+`IMAGE_OVERHEAD_FACTOR` (about 1.5 GiB for the split rootfs a factory
+flash writes, about 1.8 GiB for the full `rootfs.ext4` a RAUC bundle
+writes) into a 3 GiB eMMC slot. With the initrd and `resize-helper`
+rootfs resize skipped, nothing grew it, so about half of each slot went
+unused and a board could fill `/` while the partition still had room.
+`cargt-growfs-root.service` now runs `systemd-growfs /` after
+`local-fs.target` on every boot. It grows the mounted filesystem online
+(no `e2fsck`, no bad-blocks scan; the image has `resize_inode` and
+reserved GDT blocks) and does nothing once `/` fills the partition. It
+covers the factory flash and every fresh RAUC slot, and boards already
+in the field get it with their next update, without a reflash.
+`IMAGE_ROOTFS_MAXSIZE` follows `STM32MP_ROOTFS_SIZE`, so the build
+fails if `rootfs.ext4` would not fit the slot.
 
 ### 3.7 Fixed: autoboot partition scan drifted to the wrong partition
 
