@@ -58,12 +58,13 @@ SRC_URI += "${@bb.utils.contains('MACHINE_FEATURES', '00365', 'file://${LINUX_VE
 # system-suspend edge case.
 SRC_URI += "file://${LINUX_VERSION}/0010-serial-stm32-fix-break_ctl-pm_runtime-race.patch"
 
-# tcpci ALERT_MASK is missing several legitimate alert types (FAULT,
-# VBUS_DISCNCT, RX_BUF_OVF, V_ALARM_LO/HI), causing "irq N: nobody
-# cared" and a disabled TCPC interrupt line when a PD-negotiating host
-# triggers one repeatedly. Generic driver correctness fix, not tied to
-# any one board - see the patch for the observed failure.
-SRC_URI += "file://${LINUX_VERSION}/0011-usb-typec-tcpci-unmask-fault-vbus-discnct-alerts.patch"
+# tcpci_irq() reported IRQ_NONE for alerts it had cleared but that weren't
+# in alert_mask, so a PD host could get the TCPC line disabled ("irq N:
+# nobody cared"). Count every cleared alert as handled, and bound the 6.18
+# ALERT re-read loop. Replaces the scarthgap fix (widening alert_mask),
+# which on 6.18 left the handler looping on a latched FAULT/V_ALARM and
+# starved I2C0 - see the patch.
+SRC_URI += "file://${LINUX_VERSION}/0011-usb-typec-tcpci-count-cleared-alerts-as-handled.patch"
 
 # btnxpuart_close() doesn't stop its own power-save timer/workqueue
 # before tearing down the serdev port, letting a concurrent

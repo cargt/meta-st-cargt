@@ -1,0 +1,91 @@
+From: Cargt <tim.carney@cargt.com>
+Subject: [PATCH] usb: typec: tcpci: count cleared alerts as handled, bound
+ the ALERT re-read loop
+
+tcpci_irq() clears every ALERT bit it reads (all but RX_STATUS, which is
+cleared once the message has been read), but it returned IRQ_HANDLED only
+for bits that are also in tcpci->alert_mask. An interrupt that was ours,
+and was serviced, could be counted as IRQ_NONE. Enough of those and the
+spurious-IRQ check disables the line ("irq N: nobody cared"), after which
+the port reports nothing for the rest of uptime. Count any non-zero ALERT
+as handled.
+
+The scarthgap (6.6) version of this patch did that by adding FAULT,
+VBUS_DISCNCT, RX_BUF_OVF and V_ALARM_LO/HI to alert_mask. On 6.18 that is
+harmful: tcpci_irq() now re-reads ALERT at the end and loops while
+(status & alert_mask) is set, and FAULT stays set until FAULT_STATUS is
+cleared, while V_ALARM_* re-assert while VBUS is past the (default zero)
+alarm thresholds. Neither clears by writing ALERT. Once one latched, the
+threaded handler never returned. Seen on a PTN5110 (00365 port0, sourcing
+VBUS to a USB hub): one interrupt, then the SCHED_FIFO handler polled I2C
+for hours (about 30k I2C interrupts/s). Every other device on that bus
+(GPIO expander with the panel and PHY resets, RTC, EEPROM) waited minutes
+for it: the GPIO expander failed to probe (-11), and RTC and GPIO accesses
+stalled. The watchdog resets seen on the same board have a different cause
+and are not fixed by this patch.
+
+So alert_mask stays as upstream has it. Also bound the re-read loop, so a
+bit that can't be cleared costs a warning instead of the whole bus.
+
+Limitation: the bound only makes the handler return. If an in-mask bit
+truly can't be cleared, the level interrupt stays asserted and the handler
+runs again, forever. Because it always returns IRQ_HANDLED for a non-zero
+ALERT, the spurious-IRQ check never disables the line. The thread now
+yields between runs, but it still polls the bus.
+
+Signed-off-by: Cargt <tim.carney@cargt.com>
+Upstream-Status: Pending
+---
+diff --git a/drivers/usb/typec/tcpm/tcpci.c b/drivers/usb/typec/tcpm/tcpci.c
+--- a/drivers/usb/typec/tcpm/tcpci.c
++++ b/drivers/usb/typec/tcpm/tcpci.c
+@@ -709,15 +709,23 @@
+ 	return 0;
+ }
+ 
++/* Bound on tcpci_irq()'s re-read loop; see the comment there. */
++#define TCPCI_IRQ_MAX_PASSES	16
++
+ irqreturn_t tcpci_irq(struct tcpci *tcpci)
+ {
+ 	u16 status;
+ 	int ret;
+ 	int irq_ret;
++	unsigned int passes = 0;
+ 	unsigned int raw;
+ 
+ 	tcpci_read16(tcpci, TCPC_ALERT, &status);
+-	irq_ret = status & tcpci->alert_mask;
++	/*
++	 * Every non-zero bit is cleared below, whether or not it is in
++	 * alert_mask, so the interrupt was ours and has been serviced.
++	 */
++	irq_ret = status != 0;
+ 
+ process_status:
+ 	/*
+@@ -794,8 +802,22 @@
+ 
+ 	tcpci_read16(tcpci, TCPC_ALERT, &status);
+ 
+-	if (status & tcpci->alert_mask)
+-		goto process_status;
++	if (status & tcpci->alert_mask) {
++		/*
++		 * A bit that writing ALERT can't clear would keep this thread
++		 * polling the bus forever and starve every other device on it.
++		 * Give up after a while; a level interrupt that is still
++		 * asserted simply runs the handler again. That re-run never
++		 * ends if the bit truly can't be cleared: the handler always
++		 * returns IRQ_HANDLED for a non-zero ALERT, so the kernel
++		 * never disables the line. This only lets the thread yield.
++		 */
++		if (++passes < TCPCI_IRQ_MAX_PASSES)
++			goto process_status;
++		dev_warn_ratelimited(tcpci->dev,
++				     "ALERT 0x%04x still set after %u passes\n",
++				     status, passes);
++	}
+ 
+ 	return IRQ_RETVAL(irq_ret);
+ }
