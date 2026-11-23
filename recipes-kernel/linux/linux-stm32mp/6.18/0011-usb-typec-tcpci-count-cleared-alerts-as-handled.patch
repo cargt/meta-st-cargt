@@ -20,10 +20,18 @@ threaded handler never returned. Seen on a PTN5110 (00365 port0, sourcing
 VBUS to a USB hub): one interrupt, then the SCHED_FIFO handler polled I2C
 for hours (about 30k I2C interrupts/s). Every other device on that bus
 (GPIO expander with the panel and PHY resets, RTC, EEPROM) waited minutes
-for it, which hung modesets and shutdown and ended in watchdog resets.
+for it: the GPIO expander failed to probe (-11), and RTC and GPIO accesses
+stalled. The watchdog resets seen on the same board have a different cause
+and are not fixed by this patch.
 
 So alert_mask stays as upstream has it. Also bound the re-read loop, so a
 bit that can't be cleared costs a warning instead of the whole bus.
+
+Limitation: the bound only makes the handler return. If an in-mask bit
+truly can't be cleared, the level interrupt stays asserted and the handler
+runs again, forever. Because it always returns IRQ_HANDLED for a non-zero
+ALERT, the spurious-IRQ check never disables the line. The thread now
+yields between runs, but it still polls the bus.
 
 Signed-off-by: Cargt <tim.carney@cargt.com>
 Upstream-Status: Pending
@@ -56,7 +64,7 @@ diff --git a/drivers/usb/typec/tcpm/tcpci.c b/drivers/usb/typec/tcpm/tcpci.c
  
  process_status:
  	/*
-@@ -794,8 +802,19 @@
+@@ -794,8 +802,22 @@
  
  	tcpci_read16(tcpci, TCPC_ALERT, &status);
  
@@ -67,7 +75,10 @@ diff --git a/drivers/usb/typec/tcpm/tcpci.c b/drivers/usb/typec/tcpm/tcpci.c
 +		 * A bit that writing ALERT can't clear would keep this thread
 +		 * polling the bus forever and starve every other device on it.
 +		 * Give up after a while; a level interrupt that is still
-+		 * asserted simply runs the handler again.
++		 * asserted simply runs the handler again. That re-run never
++		 * ends if the bit truly can't be cleared: the handler always
++		 * returns IRQ_HANDLED for a non-zero ALERT, so the kernel
++		 * never disables the line. This only lets the thread yield.
 +		 */
 +		if (++passes < TCPCI_IRQ_MAX_PASSES)
 +			goto process_status;
