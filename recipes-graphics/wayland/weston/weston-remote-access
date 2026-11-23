@@ -1,8 +1,0 @@
-#%PAM-1.0
-# Login for Weston's VNC backend (weston-vnc, dev images only). The viewer
-# must log in as the user Weston runs as (weston on STM32MP2, which dev images leave without a password). Dev images have an
-# empty root password, which login's pam_unix "nullok_secure" refuses here
-# because Weston gives PAM no tty; "nullok" accepts it. A root password,
-# once set, is checked as usual.
-auth    required    pam_unix.so nullok
-account required    pam_unix.so

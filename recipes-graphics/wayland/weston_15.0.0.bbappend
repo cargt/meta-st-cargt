@@ -22,12 +22,11 @@ SRC_URI += " \
     file://0004-backend-vnc-support-the-G2D-renderer.patch \
     file://0005-backend-vnc-add-a-shared-seat-option.patch \
     file://0006-clients-screenshot-add-output-to-capture-one-output.patch \
-    file://weston-remote-access \
 "
 
 # Built on every machine so one Weston stays in the sstate cache. Only dev
-# images install it: vnc-backend.so and its PAM file are in weston-vnc,
-# which pulls in neatvnc, aml, gnutls and nettle. Other images get the same
+# images install it: vnc-backend.so is in weston-vnc, which pulls in
+# neatvnc, aml and gnutls. Other images get the same
 # weston and libweston packages, with libweston linked to libpam, which the
 # Cargt distros already ship.
 PACKAGECONFIG:append = " vnc"
@@ -35,14 +34,14 @@ DEPENDS += "aml"
 
 PACKAGES =+ "${PN}-vnc"
 SUMMARY:${PN}-vnc = "Weston VNC backend"
-FILES:${PN}-vnc = " \
-    ${libdir}/libweston-${WESTON_MAJOR_VERSION}/vnc-backend.so \
-    ${sysconfdir}/pam.d/weston-remote-access \
-"
+FILES:${PN}-vnc = "${libdir}/libweston-${WESTON_MAJOR_VERSION}/vnc-backend.so"
 RDEPENDS:${PN}-vnc += "libweston-${WESTON_MAJOR_VERSION}"
 
-# The stock PAM file includes "login", whose pam_unix nullok_secure refuses
-# an empty password because Weston gives PAM no tty.
+# cargt-weston-vnc ships the PAM file (/etc/pam.d/weston-remote-access),
+# with a lockout and with empty passwords refused unless the image opts in.
+# Weston's own includes "login", whose nullok_secure fails without a tty.
+# Without a PAM file, every VNC login is refused.
 do_install:append() {
-    install -Dm 0644 ${UNPACKDIR}/weston-remote-access ${D}${sysconfdir}/pam.d/weston-remote-access
+    rm -f ${D}${sysconfdir}/pam.d/weston-remote-access
+    rmdir --ignore-fail-on-non-empty ${D}${sysconfdir}/pam.d ${D}${sysconfdir} 2>/dev/null || true
 }

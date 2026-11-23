@@ -13,7 +13,7 @@
 # panel script wrote, if any. Every run starts from an empty $dir, so a
 # restart regenerates the same files, and a run that turns VNC off leaves
 # nothing behind. Port 5900, TLS with a per-board key pair, login as the
-# user Weston runs as (weston). shared-seat: VNC drives the board's own
+# user Weston runs as (weston), with its password (see the PAM file). shared-seat: VNC drives the board's own
 # seat, because a Chromium kiosk ignores input from a second seat.
 #
 # Off switch: touch /usr/local/weston-vnc/disabled, then reboot (or restart
@@ -47,8 +47,13 @@ fi
 # 077 so the key is never readable by others, even briefly.
 if [ ! -s "$conf/tls.key" ] || [ ! -s "$conf/tls.crt" ]; then
     mkdir -p "$conf"
-    (umask 077 && openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=$(hostname)" \
-        -keyout "$conf/tls.key" -out "$conf/tls.crt" 2>/dev/null) || exit 0
+    if ! err=$(umask 077 && openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+            -subj "/CN=$(hostname)" -keyout "$conf/tls.key" -out "$conf/tls.crt" 2>&1); then
+        echo "cargt-weston-vnc: can't make the TLS key pair in $conf, VNC stays off: ${err##*
+}" >&2
+        rm -f "$conf/tls.key" "$conf/tls.crt"
+        exit 0
+    fi
 fi
 chown weston:weston "$conf/tls.key" "$conf/tls.crt"
 chmod 0600 "$conf/tls.key"
@@ -57,6 +62,9 @@ base=/etc/xdg/weston/weston.ini
 [ -f /run/cargt-weston/weston.ini ] && base=/run/cargt-weston/weston.ini
 
 mkdir -p "$dir"
+# pam_faillock's tally (see /etc/pam.d/weston-remote-access): Weston checks
+# VNC logins as weston, so that user must be able to write it.
+install -d -m 0700 -o weston -g weston "$dir/faillock"
 {
     sed -e '/^backends\{0,1\}=/d' -e '/^\[core\]/a backend=drm,vnc' "$base"
     grep -q '^\[core\]' "$base" || printf '\n[core]\nbackend=drm,vnc\n'
@@ -82,5 +90,8 @@ optargs=$(sed -n -e 's/^[[:space:]]*OPTARGS=[[:space:]]*//p' /etc/default/weston
 optargs=${optargs#\"}; optargs=${optargs%\"}
 echo "OPTARGS=$optargs --config=$dir/weston.ini" > "$dir/env"
 chmod 0755 "$dir"; chmod 0644 "$dir/weston.ini" "$dir/env"
-echo "cargt-weston-vnc: mirroring $output on port 5900"
+# Log the certificate fingerprint, so a viewer (or the rack manager) can
+# pin it instead of trusting a self-signed certificate blindly.
+fp=$(openssl x509 -noout -fingerprint -sha256 -in "$conf/tls.crt" 2>/dev/null)
+echo "cargt-weston-vnc: mirroring $output on port 5900, certificate ${fp:-fingerprint unreadable}"
 exit 0
