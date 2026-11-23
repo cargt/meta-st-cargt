@@ -1,6 +1,13 @@
 DESCRIPTION = "Installs the Teleport Client, NOTE: this recipe does not compile the source code, it only installs the pre-compiled binaries from goteleport.com/download"
-LICENSE = "Apache-2.0"
-LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/Apache-2.0;md5=89aea4e17d99a7cacdbeed46a0096b10"
+# The prebuilt binaries are under the Teleport Community Edition License
+# (LICENSE-community in the tarball), not Apache-2.0: an Apache-2.0
+# derivative that limits use to organizations with fewer than 100 employees
+# and less than $10M annual revenue. Images must accept
+# LICENSE_FLAGS "commercial_teleport" (or "commercial") to include it.
+LICENSE = "Teleport-Community"
+NO_GENERIC_LICENSE[Teleport-Community] = "LICENSE-community"
+LIC_FILES_CHKSUM = "file://LICENSE-community;md5=7fd2f21267645584744d5ad7d50af6aa"
+LICENSE_FLAGS = "commercial"
 SUMMARY = "Teleport Client"
 FILE_NAME = "teleport-v${PV}-linux-arm64-bin.tar.gz"
 
@@ -14,8 +21,9 @@ S = "${UNPACKDIR}/teleport"
 
 inherit systemd
 
-# Starts only once /etc/teleport.yaml exists (ConditionPathExists), so an
-# image that has not been enrolled leaves it inactive.
+# Starts only once ${TELEPORT_PERSIST_DIR}/teleport.yaml exists
+# (ConditionPathExists), so an image that has not been enrolled leaves it
+# inactive.
 SYSTEMD_SERVICE:${PN} = "teleport.service"
 SYSTEMD_AUTO_ENABLE:${PN} = "enable"
 
