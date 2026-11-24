@@ -9,11 +9,19 @@ SECTION = "kernel"
 LICENSE = "Proprietary"
 LIC_FILES_CHKSUM = "file://LICENSE.txt;md5=ca53281cc0caa7e320d4945a896fb837"
 
+# Firmware from the lf-6.6.52 release, while kernel-module-nxp-wlan is
+# lf-6.18.2: this is the pairing tested on the 00395 boards (Wi-Fi scan,
+# iperf3, power save off, BT on the IW610). It is kept deliberately for now:
+# the lf-6.18.2 release moves the files out of nxp/, drops fw_name, ps_mode
+# and auto_ds from wifi_mod_para.conf's SDIW610 block, and ships
+# sduartspi_iw610, which the driver's dual_nb=1 default would then load
+# instead of sduart_iw610. Moving to it means reworking do_install, the
+# power-save edit below and moal_params.conf's mod_para=, and re-testing
+# Wi-Fi and BT.
 SRC_URI = "git://github.com/nxp-imx/imx-firmware.git;protocol=https;branch=${SRCBRANCH}"
 SRCBRANCH = "lf-6.6.52_2.2.0"
 SRCREV = "2978f3c88d6bcc5695a7b45f1936f18d31eebfa8"
 
-S = "${WORKDIR}/git"
 
 inherit allarch
 
@@ -43,6 +51,16 @@ do_install() {
     done
 
     oe_runmake install INSTALLDIR=${D}${nonarch_base_libdir}/firmware/nxp
+
+    # IW610: IEEE power save and auto deep sleep off (2 = disable); the
+    # boards are mains powered, so keep the radio awake for lower latency.
+    # moal applies this block after its module options, so it is set here.
+    sed -i '/^SDIW610 = {/,/^}/{s/^\(\s*ps_mode=\).*/\12/;s/^\(\s*auto_ds=\).*/\12/}' \
+        ${D}${nonarch_base_libdir}/firmware/nxp/wifi_mod_para.conf
+    awk '/^SDIW610 = \{/,/^\}/' ${D}${nonarch_base_libdir}/firmware/nxp/wifi_mod_para.conf | \
+        grep -qx '\s*ps_mode=2' || bbfatal "SDIW610 ps_mode override did not apply"
+    awk '/^SDIW610 = \{/,/^\}/' ${D}${nonarch_base_libdir}/firmware/nxp/wifi_mod_para.conf | \
+        grep -qx '\s*auto_ds=2' || bbfatal "SDIW610 auto_ds override did not apply"
 
     # Upstream SDIO8997 and IW416 driver firmwares are located on mrvl folder
     install -d ${D}${nonarch_base_libdir}/firmware/mrvl

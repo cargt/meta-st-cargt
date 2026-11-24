@@ -1,9 +1,10 @@
-From 2dd40438fb0b9b9a80ae2a6bceb6ce2f7653c844 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Tim Carney <tim.carney@cargt.com>
-Date: Wed, 10 Sep 2025 13:29:58 -0500
+Date: Fri, 13 Nov 2026 12:33:28 -0600
 Subject: [PATCH] Increase delays and retries to avoid a panic if the EMMC
  doesn't come up fast enough on boot.
 
+Upstream-Status: Inappropriate [board specific]
 ---
  drivers/mmc/mmc.c                           |  2 +-
  drivers/st/mmc/stm32_sdmmc2.c               | 10 +++++-----
@@ -11,7 +12,7 @@ Subject: [PATCH] Increase delays and retries to avoid a panic if the EMMC
  3 files changed, 7 insertions(+), 7 deletions(-)
 
 diff --git a/drivers/mmc/mmc.c b/drivers/mmc/mmc.c
-index b51e74436..248e35627 100644
+index 6645ac4bb64..c9aba555ba6 100644
 --- a/drivers/mmc/mmc.c
 +++ b/drivers/mmc/mmc.c
 @@ -18,7 +18,7 @@
@@ -24,7 +25,7 @@ index b51e74436..248e35627 100644
  
  #define MULT_BY_512K_SHIFT		19
 diff --git a/drivers/st/mmc/stm32_sdmmc2.c b/drivers/st/mmc/stm32_sdmmc2.c
-index 54d66fb97..e109fefd8 100644
+index 7a7d38eb11e..318ad29841e 100644
 --- a/drivers/st/mmc/stm32_sdmmc2.c
 +++ b/drivers/st/mmc/stm32_sdmmc2.c
 @@ -119,11 +119,11 @@
@@ -45,10 +46,10 @@ index 54d66fb97..e109fefd8 100644
  #ifndef DT_SDMMC2_COMPAT
  #define DT_SDMMC2_COMPAT		"st,stm32-sdmmc2"
 diff --git a/plat/intel/soc/common/drivers/sdmmc/sdmmc.h b/plat/intel/soc/common/drivers/sdmmc/sdmmc.h
-index 16c6b04b9..779a654f0 100644
+index 3f6119c4797..5720084f8b9 100644
 --- a/plat/intel/soc/common/drivers/sdmmc/sdmmc.h
 +++ b/plat/intel/soc/common/drivers/sdmmc/sdmmc.h
-@@ -13,7 +13,7 @@
+@@ -14,7 +14,7 @@
  #define PERIPHERAL_SDMMC_MASK			0x60
  #define PERIPHERAL_SDMMC_OFFSET			6
  
@@ -57,3 +58,6 @@ index 16c6b04b9..779a654f0 100644
  #define SEND_SDMMC_OP_COND_MAX_RETRIES		100
  #define SDMMC_MULT_BY_512K_SHIFT		19
  
+-- 
+2.34.1
+

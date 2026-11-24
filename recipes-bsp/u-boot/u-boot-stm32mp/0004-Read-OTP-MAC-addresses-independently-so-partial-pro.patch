@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Tim Carney <tim.carney@cargt.com>
-Date: Wed, 15 Jul 2026 09:30:00 -0500
-Subject: [PATCH] Read OTP MAC addresses independently so partial
- provisioning doesn't block all of them
+Date: Fri, 13 Nov 2026 11:47:34 -0600
+Subject: [PATCH] Read OTP MAC addresses independently so partial provisioning
+ doesn't block all of them
 
 get_eth_nb() reports the maximum number of MAC addresses a given SoC
 variant could use (e.g. 5 for STM32MP257Fxx, to account for its TSN
@@ -21,15 +21,19 @@ are actually provisioned still get set regardless of what happens
 with the others.
 
 Signed-off-by: Tim Carney <tim.carney@cargt.com>
+
+Rebased on v2026.04 (print_cpuinfo() now sits between the OTP define
+and setup_mac_address()).
+Upstream-Status: Pending
 ---
- arch/arm/mach-stm32mp/soc.c | 51 +++++++++++++++++++++++---------------------
- 1 file changed, 27 insertions(+), 24 deletions(-)
+ arch/arm/mach-stm32mp/soc.c | 49 ++++++++++++++++++++-----------------
+ 1 file changed, 27 insertions(+), 22 deletions(-)
 
 diff --git a/arch/arm/mach-stm32mp/soc.c b/arch/arm/mach-stm32mp/soc.c
-index 318c6aa9351..8f4a1c2b7d6 100644
+index fa56b0d2..3a2628e1 100644
 --- a/arch/arm/mach-stm32mp/soc.c
 +++ b/arch/arm/mach-stm32mp/soc.c
-@@ -10,21 +10,29 @@
+@@ -10,8 +10,8 @@
  #include <dm/device.h>
  #include <dm/uclass.h>
  
@@ -38,6 +42,9 @@ index 318c6aa9351..8f4a1c2b7d6 100644
 +/* 2 OTP words is always enough to cover one 6-byte MAC address */
 +#define NB_OTP_PER_MAC	2
  
+ /* used when CONFIG_DISPLAY_CPUINFO is activated */
+ int print_cpuinfo(void)
+@@ -54,15 +54,23 @@ int setup_serial_number(void)
  /*
   * If there is no MAC address in the environment, then it will be initialized
   * (silently) from the value in the OTP.
@@ -63,7 +70,7 @@ index 318c6aa9351..8f4a1c2b7d6 100644
  
  	if (!IS_ENABLED(CONFIG_NET))
  		return 0;
-@@ -33,47 +41,44 @@
+@@ -71,47 +79,44 @@ __weak int setup_mac_address(void)
  	if (!nb_eth)
  		return 0;
  
@@ -126,5 +133,6 @@ index 318c6aa9351..8f4a1c2b7d6 100644
  	}
  
  	return 0;
---
-2.43.0
+-- 
+2.34.1
+

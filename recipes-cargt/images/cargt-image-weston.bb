@@ -18,7 +18,7 @@ IMAGE_FEATURES += "\
     hwcodecs            \
     tools-profile       \
     eclipse-debug       \
-    debug-tweaks        \
+    allow-empty-password allow-root-login empty-root-password post-install-logging \
     tools-debug         \
     tools-sdk           \
     "
@@ -68,7 +68,6 @@ CORE_IMAGE_EXTRA_INSTALL += " \
     packagegroup-core-tools-debug \
     packagegroup-core-tools-profile \
     packagegroup-core-buildessential \
-    ${@bb.utils.contains('MACHINE_FEATURES', '00378', 'cc33xx-firmware','', d)} \
     ${@bb.utils.contains('MACHINE_FEATURES', '00395', 'kernel-module-nxp-wlan nxp-wlan-firmware-nxp-common nxp-wlan-firmware-nxpiw610-sdio','', d)} \
     ${@bb.utils.contains('COMBINED_FEATURES', 'rauc', 'rauc rauc-conf fwu-gen-metadata-v2 u-boot-tools-stm32mp cargt-device-symlinks','', d)} \
     "
@@ -82,4 +81,14 @@ CORE_IMAGE_EXTRA_INSTALL += "${@bb.utils.contains('MACHINE_FEATURES', '00365', '
 #   packagegroup-st-demo are installed on rootfs to populate the package
 #   database.
 
-IMAGE_ROOTFS_MAXSIZE =  "2097152"
+# The whole rootfs.ext4 must fit the rootfs partition: RAUC bundles carry
+# it as-is into rootfs-a/-b, whose size is STM32MP_ROOTFS_SIZE (3 GiB on
+# eMMC). The old fixed 2 GiB limit was below what the slot holds.
+IMAGE_ROOTFS_MAXSIZE = "${STM32MP_ROOTFS_SIZE}"
+
+# Keep Wi-Fi profiles and the SSH host keys on userfs so they survive RAUC
+# slot updates, as in cargt-image-dev.
+CORE_IMAGE_EXTRA_INSTALL += "cargt-persist"
+
+# Grow / to fill its A/B rootfs slot, as in cargt-image-dev.
+CORE_IMAGE_EXTRA_INSTALL += "${@bb.utils.contains('COMBINED_FEATURES', 'rauc', 'cargt-growfs-root', '', d)}"

@@ -21,13 +21,19 @@ FILESEXTRAPATHS:prepend := "${THISDIR}/files:"
 # FILESEXTRAPATHS makes it pick up this layer's copy.)
 CARGT_RAUC_AB = "${@bb.utils.contains('COMBINED_FEATURES', 'rauc', '1', '0', d)}"
 
-SRC_URI:append = "${@' file://${MACHINE}/system.conf file://post-install.sh file://st-boot-script.sh' if d.getVar('CARGT_RAUC_AB') == '1' else ''}"
+SRC_URI:append = "${@' file://${MACHINE}/system.conf file://post-install.sh file://st-boot-script.sh file://cargt-rauc-arm-pending.service' if d.getVar('CARGT_RAUC_AB') == '1' else ''}"
+
+# Finishes an update st-boot-script.sh set-primary deferred because TF-A's
+# FIP trial counter was too low (one extra reboot).
+inherit systemd
+SYSTEMD_SERVICE:${PN} = "${@'cargt-rauc-arm-pending.service' if d.getVar('CARGT_RAUC_AB') == '1' else ''}"
 
 do_install:append () {
     if [ "${CARGT_RAUC_AB}" = "1" ]; then
-        install -Dm 0644 ${WORKDIR}/${MACHINE}/system.conf ${D}${sysconfdir}/rauc/system.conf
-        install -Dm 0755 ${WORKDIR}/post-install.sh ${D}${libdir}/rauc/post-install.sh
-        install -Dm 0755 ${WORKDIR}/st-boot-script.sh ${D}${libdir}/rauc/st-boot-script.sh
+        install -Dm 0644 ${UNPACKDIR}/${MACHINE}/system.conf ${D}${sysconfdir}/rauc/system.conf
+        install -Dm 0755 ${UNPACKDIR}/post-install.sh ${D}${libdir}/rauc/post-install.sh
+        install -Dm 0755 ${UNPACKDIR}/st-boot-script.sh ${D}${libdir}/rauc/st-boot-script.sh
+        install -Dm 0644 ${UNPACKDIR}/cargt-rauc-arm-pending.service ${D}${systemd_system_unitdir}/cargt-rauc-arm-pending.service
     fi
 }
 

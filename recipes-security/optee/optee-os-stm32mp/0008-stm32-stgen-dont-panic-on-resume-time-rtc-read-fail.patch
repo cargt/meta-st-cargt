@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Graham Taylor-Jones <graham.taylor-jones@cargt.com>
-Date: Wed, 30 Sep 2026 17:45:00 -0500
+Date: Fri, 13 Nov 2026 11:46:20 -0600
 Subject: [PATCH] stm32-stgen: don't panic on resume-time RTC read failure
 
 stm32_stgen_pm_resume() panics if it can't read the RTC calendar, used
@@ -19,28 +19,30 @@ fallback for if a read ever isn't.
 
 Signed-off-by: Graham Taylor-Jones <graham.taylor-jones@cargt.com>
 Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+Rebased on OP-TEE 4.8.0 (rtc_get_time()); the drift sanity check
+that 4.8 added stays inside the success branch.
+Upstream-Status: Pending
 ---
- core/drivers/counter/stm32_stgen.c | 24 ++++++++++++++++--------
- 1 file changed, 16 insertions(+), 8 deletions(-)
+ core/drivers/counter/stm32_stgen.c | 25 +++++++++++++++++--------
+ 1 file changed, 17 insertions(+), 8 deletions(-)
 
 diff --git a/core/drivers/counter/stm32_stgen.c b/core/drivers/counter/stm32_stgen.c
-index b277106..bef245f 100644
+index 1b8490c..4142dbd 100644
 --- a/core/drivers/counter/stm32_stgen.c
 +++ b/core/drivers/counter/stm32_stgen.c
-@@ -135,16 +135,24 @@ static void stm32_stgen_pm_resume(void)
- 	/* STGEN clocks are already restored by the clock driver */
- 	io_clrbits32(stgen_d.base + STGENC_CNTCR, BIT(0));
-
--	/* Read the current time from the RTC to update system counter */
--	if (stm32_rtc_get_calendar(&cur_calendar))
+@@ -126,14 +126,23 @@ static void stm32_stgen_pm_resume(void)
+ 
+ 	/* Read the current time from the RTC to update system counter */
+ 	res = rtc_get_time(&cur_calendar);
+-	if (res)
 -		panic("Could not get RTC calendar at resume");
 -
--	nb_pm_count_ticks = stm32_rtc_diff_calendar_tick(&cur_calendar,
--							 stgen_d.calendar,
--							 clock_src_rate);
--
--	DMSG("Time spent in low-power: %ld ms",
--	     (nb_pm_count_ticks * 1000U) / clock_src_rate);
+-	nb_pm_count_ticks = rtc_diff_calendar_tick(&cur_calendar,
+-						   stgen_d.calendar,
+-						   clock_src_rate);
+-	if (nb_pm_count_ticks < 0 || nb_pm_count_ticks == LLONG_MAX)
+-		panic();
 +	/*
 +	 * Don't let a failure here panic resume: this RTC read is only
 +	 * used to compensate the STGEN counter for time spent in suspend,
@@ -49,18 +51,18 @@ index b277106..bef245f 100644
 +	 * counter running from where it was suspended (slightly behind
 +	 * real time) instead of crashing resume.
 +	 */
-+	if (stm32_rtc_get_calendar(&cur_calendar)) {
++	if (res) {
 +		EMSG("Could not get RTC calendar at resume, continuing anyway");
 +	} else {
-+		nb_pm_count_ticks = stm32_rtc_diff_calendar_tick(&cur_calendar,
-+								 stgen_d.calendar,
-+								 clock_src_rate);
-+
-+		DMSG("Time spent in low-power: %ld ms",
-+		     (nb_pm_count_ticks * 1000U) / clock_src_rate);
++		nb_pm_count_ticks = rtc_diff_calendar_tick(&cur_calendar,
++							   stgen_d.calendar,
++							   clock_src_rate);
++		if (nb_pm_count_ticks < 0 || nb_pm_count_ticks == LLONG_MAX)
++			panic();
 +	}
-
+ 
  	/* Update the counter value with the number of pm ticks */
  	if (ADD_OVERFLOW(counter_val, nb_pm_count_ticks, &counter_val))
---
-2.43.0
+-- 
+2.34.1
+

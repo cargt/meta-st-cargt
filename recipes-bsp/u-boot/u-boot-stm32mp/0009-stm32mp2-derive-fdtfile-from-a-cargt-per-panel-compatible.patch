@@ -1,3 +1,4 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Tim Carney <tim.carney@cargt.com>
 Date: Thu, 29 Oct 2026 11:53:16 -0500
 Subject: [PATCH] stm32mp2: derive fdtfile from a "cargt," per-panel compatible
@@ -33,9 +34,10 @@ Signed-off-by: Tim Carney <tim.carney@cargt.com>
  1 file changed, 30 insertions(+), 1 deletion(-)
 
 diff --git a/board/st/stm32mp2/stm32mp2.c b/board/st/stm32mp2/stm32mp2.c
+index 56a6d54a..8c93c4f7 100644
 --- a/board/st/stm32mp2/stm32mp2.c
 +++ b/board/st/stm32mp2/stm32mp2.c
-@@ -628,7 +628,36 @@ int board_late_init(void)
+@@ -559,7 +559,36 @@ int board_late_init(void)
  		fdt_compat = fdt_getprop(gd->fdt_blob, 0, "compatible",
  					 &fdt_compat_len);
  		if (fdt_compat && fdt_compat_len) {
@@ -73,3 +75,6 @@ diff --git a/board/st/stm32mp2/stm32mp2.c b/board/st/stm32mp2/stm32mp2.c
  				env_set("board_name", fdt_compat);
  			} else {
  				env_set("board_name", fdt_compat + 3);
+-- 
+2.34.1
+

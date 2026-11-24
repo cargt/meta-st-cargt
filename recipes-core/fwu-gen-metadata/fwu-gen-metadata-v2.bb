@@ -6,14 +6,13 @@ FILESEXTRAPATHS:prepend := "${THISDIR}/${PN}:"
 
 SRC_URI = "file://update_metadata.sh"
 
-S = "${WORKDIR}/git"
 
 do_configure[noexec] = "1"
 do_compile[noexec] = "1"
 
 do_install() {
     install -d ${D}${libdir}/fwu
-    install -m 0755 ${WORKDIR}/update_metadata.sh ${D}${libdir}/fwu/
+    install -m 0755 ${UNPACKDIR}/update_metadata.sh ${D}${libdir}/fwu/
 }
 
 FILES:${PN} += "${libdir}/fwu"

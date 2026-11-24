@@ -16,7 +16,7 @@ SRC_URI = "file://rauc-web-updater.py \
            file://Manrope-OFL.txt \
            "
 
-S = "${WORKDIR}"
+S = "${UNPACKDIR}"
 
 RDEPENDS:${PN} = "python3-core rauc"
 
@@ -25,18 +25,18 @@ inherit systemd
 SYSTEMD_SERVICE:${PN} = "rauc-web-updater.service"
 
 do_install() {
-    install -Dm 0755 ${WORKDIR}/rauc-web-updater.py ${D}${bindir}/rauc-web-updater.py
-    install -Dm 0644 ${WORKDIR}/rauc-web-updater.service ${D}${systemd_system_unitdir}/rauc-web-updater.service
+    install -Dm 0755 ${UNPACKDIR}/rauc-web-updater.py ${D}${bindir}/rauc-web-updater.py
+    install -Dm 0644 ${UNPACKDIR}/rauc-web-updater.service ${D}${systemd_system_unitdir}/rauc-web-updater.service
 
     # Cargt branding (Brand Guidelines RD03), as on the i.MX SWUpdate web UI:
     # colours, Manrope, reversed logo, dark theme by default with a
     # light/dark toggle. rauc-web-updater.py serves these under /static/.
     install -d ${D}${datadir}/rauc-web-updater
-    install -m 0644 ${WORKDIR}/cargt.css ${WORKDIR}/cargt-theme.js \
-        ${WORKDIR}/Manrope-Variable.woff2 ${WORKDIR}/Manrope-OFL.txt \
+    install -m 0644 ${UNPACKDIR}/cargt.css ${UNPACKDIR}/cargt-theme.js \
+        ${UNPACKDIR}/Manrope-Variable.woff2 ${UNPACKDIR}/Manrope-OFL.txt \
         ${D}${datadir}/rauc-web-updater/
-    install -m 0644 ${WORKDIR}/cargt-logo-reversed.svg ${D}${datadir}/rauc-web-updater/cargt-logo.svg
-    install -m 0644 ${WORKDIR}/cargt-favicon.png ${D}${datadir}/rauc-web-updater/favicon.png
+    install -m 0644 ${UNPACKDIR}/cargt-logo-reversed.svg ${D}${datadir}/rauc-web-updater/cargt-logo.svg
+    install -m 0644 ${UNPACKDIR}/cargt-favicon.png ${D}${datadir}/rauc-web-updater/favicon.png
 }
 
 FILES:${PN} += "${systemd_system_unitdir}/rauc-web-updater.service ${datadir}/rauc-web-updater"

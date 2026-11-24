@@ -61,7 +61,7 @@ transform=$(awk -v name="$name" '
 ' $root/etc/xdg/weston/weston.ini 2>/dev/null)
 # Weston's rotate-N turns the desktop N degrees counter-clockwise in the
 # panel's buffer (checked against a weston-screenshooter capture), and
-# psplash-drm's --angle turns clockwise.
+# psplash-drm's --rotate turns clockwise (ST psplash-drm 1.1 option).
 case $transform in
 rotate-90) angle=270 ;;
 rotate-180) angle=180 ;;
@@ -88,5 +88,5 @@ esac
 # From the initramfs, run the rootfs's psplash-drm with the rootfs's
 # libraries (the same glibc build as the initramfs's loader)
 [ -n "$root" ] && export LD_LIBRARY_PATH=$root/usr/lib
-exec $root/usr/bin/psplash-drm -w $hdmi --background $bg --angle $angle \
+exec $root/usr/bin/psplash-drm -w $hdmi --background $bg --rotate $angle \
     --filename=$root/usr/share/splashscreen/cargt-logo-$CARGT_SPLASH_THEME-$size.png

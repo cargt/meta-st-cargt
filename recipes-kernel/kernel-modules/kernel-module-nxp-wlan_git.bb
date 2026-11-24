@@ -8,19 +8,21 @@ RREPLACES:${PN} = "kernel-module-nxp89xx"
 RPROVIDES:${PN} = "kernel-module-nxp89xx"
 RCONFLICTS:${PN} = "kernel-module-nxp89xx"
 
-SRCBRANCH = "lf-6.6.52_2.2.0"
+SRCBRANCH = "lf-6.18.2_1.0.0"
 MRVL_SRC ?= "git://github.com/nxp-imx/mwifiex.git;protocol=https"
 SRC_URI = " \
     ${MRVL_SRC};branch=${SRCBRANCH} \
-    file://wlan_src_driver_patch_release_lf-6.6.52-2.2.0.patch \
-    file://mlinux-moal_main-lower-PRINTM_MMSG-log-level-to-KERN_INFO.patch \
-    file://mxm_wifiex_fix_build_error_for_64-bit_division.patch \
-    file://mxm_wifiex_fix_build_error_for_udelay.patch \
     file://moal_params.conf \
+    file://0001-mlinux-export-the-SDIO-and-PCIe-device-tables.patch \
 "
-SRCREV = "5ad19e194f49ed9447bee7864eb562618ccaf9b1"
+# lf-6.18.2_1.0.0 (the branch meta-freescale wrynose uses for 6.18) already has
+# the 6.6.52 release patch, the udelay and 64-bit division build fixes, and
+# logs PRINTM_MMSG at KERN_NOTICE, so the four patches carried on scarthgap
+# are dropped. It also builds against 6.18, where lib80211 is gone.
+# The release patch also added MODULE_DEVICE_TABLE for SDIO and PCIe, which
+# lf-6.18.2 lacks; without it moal never autoloads, so 0001 restores it.
+SRCREV = "a5fe4e194bf99315e349d81d77d6dfacec70757a"
 
-S = "${WORKDIR}/git"
 
 inherit module
 
@@ -28,7 +30,7 @@ EXTRA_OEMAKE = "KERNELDIR=${STAGING_KERNEL_BUILDDIR} -C ${STAGING_KERNEL_BUILDDI
 
 do_install:append:class-target() {
 	install -d ${D}/etc/modprobe.d
-	install -m 644 ${WORKDIR}/moal_params.conf ${D}/etc/modprobe.d
+	install -m 644 ${UNPACKDIR}/moal_params.conf ${D}/etc/modprobe.d
 }
 
 FILES:${PN}:append:class-target = " \

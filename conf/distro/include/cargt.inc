@@ -21,13 +21,27 @@ require openstlinux-default-naming.inc
 # =========================================================================
 # Enable uninative support
 # =========================================================================
-require conf/distro/include/no-static-libs.inc
-require conf/distro/include/yocto-uninative.inc
 INHERIT += "uninative"
+
+# =========================================================================
+# CVE exclusion
+# =========================================================================
+require conf/distro/include/cve-extra-exclusions.inc
 
 # =========================================================================
 # DISTRO features
 # =========================================================================
+# oe-core appends DISTRO_FEATURES_DEFAULTS (minus DISTRO_FEATURES_OPTED_OUT)
+# to DISTRO_FEATURES, even though DISTRO_FEATURES is assigned with "=" below.
+# Setting it here replaces oe-core's longer default list (3g, nfc, ptest,
+# vulkan, x11...). pulseaudio stays enabled, as it was on scarthgap through
+# DISTRO_FEATURES_BACKFILL; pipewire is added below.
+DISTRO_FEATURES_DEFAULTS ?= " \
+    acl debuginfod vfat \
+    gobject-introspection-data ldconfig \
+    pulseaudio \
+    "
+
 DISTRO_FEATURES  = "alsa"
 DISTRO_FEATURES += "argp"
 DISTRO_FEATURES += "ext2"
@@ -65,9 +79,11 @@ DISTRO_FEATURES:append = " x11 "
 DISTRO_FEATURES:append = " kde "
 
 # add support of systemd
-DISTRO_FEATURES:append = " systemd "
+# DISTRO_FEATURES:append = " systemd " is added via include conf/distro/include/init-manager-systemd.inc
+# which is include on conf/distro/defaultsetup.conf
 DISTRO_FEATURES:append = " polkit "
-DISTRO_FEATURES:append = " usrmerge "
+# activate Predictable Network Interface Names
+DISTRO_FEATURES:append = " pni-names "
 
 # add support of efi
 DISTRO_FEATURES:append:aarch64 = " efi "
@@ -81,15 +97,17 @@ DISTRO_FEATURES:append = " autoresize "
 # add support of tpm2
 #DISTRO_FEATURES:append = " tpm2 "
 
-# Disabling pulseaudio/pipewire
-#DISTRO_FEATURES_BACKFILL_CONSIDERED += "pulseaudio"
+# pipewire too (pulseaudio stays, see DISTRO_FEATURES_DEFAULTS above)
 DISTRO_FEATURES:append = "pipewire"
 
 # Disabling sysvinit
-DISTRO_FEATURES_BACKFILL_CONSIDERED += "sysvinit"
+DISTRO_FEATURES_OPTED_OUT += "sysvinit"
 
-VIRTUAL-RUNTIME_init_manager = "systemd"
-VIRTUAL-RUNTIME_initscripts = "systemd-compat-units"
+
+# =========================================================================
+# SDK
+# =========================================================================
+SDKIMAGE_FEATURES = "dev-pkgs dbg-pkgs"
 
 # =========================================================================
 # Preferred version
@@ -105,8 +123,6 @@ LICENSE_FLAGS_ACCEPTED += " non-commercial commercial"
 # X11 addons
 DISTRO_EXTRA_RDEPENDS:append = " ${@bb.utils.contains('DISTRO_FEATURES', 'x11', 'xf86-video-modesetting', '', d)} "
 
-# INITRD addons to image
-DISTRO_EXTRA_RRECOMMENDS:append = " ${@bb.utils.contains('COMBINED_FEATURES', 'initrd', '${INITRD_PACKAGE}', '', d)} "
 
 # nmtui (NetworkManager's text UI, needs libnewt) is built so cargt-image-dev
 # can ship it. The networkmanager package RRECOMMENDS every enabled
@@ -114,3 +130,16 @@ DISTRO_EXTRA_RRECOMMENDS:append = " ${@bb.utils.contains('COMBINED_FEATURES', 'i
 # an image that wants nmtui asks for networkmanager-nmtui by name.
 PACKAGECONFIG:append:pn-networkmanager = " modemmanager ppp nmtui"
 RRECOMMENDS:networkmanager:remove:pn-networkmanager = "networkmanager-nmtui"
+
+# NetworkManager owns Ethernet on NetworkManager distros, so drop oe-core's
+# catch-all 80-wired.network (DHCP on every Ethernet link, default route
+# metric 10). systemd-networkd still runs on machines with CAN, and without
+# this file it ran DHCP on the same ports as NetworkManager and took the
+# default route (and on a USB modem's ECM port, sent traffic over the SIM).
+PACKAGECONFIG:remove:pn-systemd-conf = "${@bb.utils.contains('DISTRO_FEATURES', 'networkmanager', 'dhcp-ethernet', '', d)}"
+
+# dnsmasq is installed for NetworkManager's ipv4.method=shared, which runs its
+# own dnsmasq per connection. The stock dnsmasq.service with the stock config
+# binds 0.0.0.0:53 on every interface, which makes NetworkManager's instance
+# fail ("Address already in use"), so it stays off unless a product enables it.
+SYSTEMD_AUTO_ENABLE:dnsmasq:pn-dnsmasq = "disable"

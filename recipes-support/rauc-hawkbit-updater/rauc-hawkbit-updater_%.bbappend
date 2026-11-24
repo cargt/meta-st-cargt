@@ -18,10 +18,10 @@ SRC_URI:append:stm32mp25-cargt-00395-02-00365 = " file://config.conf.00395-02-00
 SRC_URI:append:stm32mp25-cargt-00395-01-00365 = " file://config.conf.00395-01-00365"
 
 do_install:append:stm32mp25-cargt-00395-02-00365 () {
-    install -Dm 0644 ${WORKDIR}/config.conf.00395-02-00365 ${D}${sysconfdir}/rauc-hawkbit-updater/config.conf
+    install -Dm 0644 ${UNPACKDIR}/config.conf.00395-02-00365 ${D}${sysconfdir}/rauc-hawkbit-updater/config.conf
 }
 do_install:append:stm32mp25-cargt-00395-01-00365 () {
-    install -Dm 0644 ${WORKDIR}/config.conf.00395-01-00365 ${D}${sysconfdir}/rauc-hawkbit-updater/config.conf
+    install -Dm 0644 ${UNPACKDIR}/config.conf.00395-01-00365 ${D}${sysconfdir}/rauc-hawkbit-updater/config.conf
 }
 
 # The installed config.conf differs per machine, so the package must be
@@ -43,7 +43,7 @@ do_install:append () {
     install -d ${D}${nonarch_libdir}/tmpfiles.d
     echo "d /usr/local/rauc-hawkbit 0750 rauc-hawkbit rauc-hawkbit -" > ${D}${nonarch_libdir}/tmpfiles.d/rauc-hawkbit-updater.conf
 
-    install -Dm 0755 ${WORKDIR}/update-device-attrs.sh ${D}${libexecdir}/rauc-hawkbit-updater/update-device-attrs.sh
+    install -Dm 0755 ${UNPACKDIR}/update-device-attrs.sh ${D}${libexecdir}/rauc-hawkbit-updater/update-device-attrs.sh
 
     # The stock unit sets ProtectSystem=full, which read-only-protects /usr -
     # and /usr/local lives under /usr. Carve out an explicit exception rather

@@ -1,0 +1,44 @@
+From c07977075dd40b0d0010e621b0d7ac99d66386d1 Mon Sep 17 00:00:00 2001
+From: Tim Carney <tim.carney@cargt.com>
+Date: Mon, 16 Nov 2026 11:55:40 -0600
+Subject: [PATCH] mlinux: export the SDIO and PCIe device tables
+
+lf-6.18.2_1.0.0 defines wlan_ids for SDIO and PCIe but no
+MODULE_DEVICE_TABLE, so moal.ko carries no modalias and udev never
+loads it for a detected card (e.g. IW610, 0471:0215). The lf-6.6.52
+release patch carried on scarthgap added both lines.
+
+Upstream-Status: Pending
+---
+ mlinux/moal_pcie.c     | 2 ++
+ mlinux/moal_sdio_mmc.c | 1 +
+ 2 files changed, 3 insertions(+)
+
+diff --git a/mlinux/moal_pcie.c b/mlinux/moal_pcie.c
+index fc1eedb..08b21b1 100644
+--- a/mlinux/moal_pcie.c
++++ b/mlinux/moal_pcie.c
+@@ -135,6 +135,8 @@ static const struct pci_device_id wlan_ids[] = {
+ /* moal interface ops */
+ static moal_if_ops pcie_ops;
+ 
++MODULE_DEVICE_TABLE(pci, wlan_ids);
++
+ 
+ /********************************************************
+ 			Global Variables
+diff --git a/mlinux/moal_sdio_mmc.c b/mlinux/moal_sdio_mmc.c
+index dac26c3..92e5541 100644
+--- a/mlinux/moal_sdio_mmc.c
++++ b/mlinux/moal_sdio_mmc.c
+@@ -151,6 +151,7 @@ static const struct sdio_device_id wlan_ids[] = {
+ 	{},
+ };
+ 
++MODULE_DEVICE_TABLE(sdio, wlan_ids);
+ 
+ int woal_sdio_probe(struct sdio_func *func, const struct sdio_device_id *id);
+ void woal_sdio_remove(struct sdio_func *func);
+-- 
+2.34.1
+
