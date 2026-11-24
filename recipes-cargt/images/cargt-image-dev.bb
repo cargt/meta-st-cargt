@@ -75,6 +75,7 @@ CORE_IMAGE_EXTRA_INSTALL += " \
     cargt-persist \
     ${@bb.utils.contains('COMBINED_FEATURES', 'rauc', 'cargt-growfs-root', '', d)} \
     kernel-modules \
+    kernel-module-gud \
     kernel-devsrc \
     udev-extraconf \
     "
