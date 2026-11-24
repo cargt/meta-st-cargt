@@ -23,6 +23,13 @@ IMAGE_FEATURES += "\
     tools-sdk           \
     "
 
+# Weston VNC (cargt-weston-vnc): mirror the panel to a VNC viewer, with
+# mouse and keyboard. Opt-in, as in meta-imx-cargt, because it opens port
+# 5900 on every interface: set CARGT_WESTON_VNC = "1" in local.conf, e.g.
+# for test-rack boards. The viewer logs in as weston with that user's
+# password; see CARGT_WESTON_VNC_EMPTY_PASSWORD in its recipe.
+CARGT_WESTON_VNC ?= "0"
+
 #
 # INSTALL addons
 #
@@ -46,7 +53,7 @@ CORE_IMAGE_EXTRA_INSTALL += " \
     packagegroup-st-demo \
     \
     curl \
-    cargt-weston-vnc \
+    ${@'cargt-weston-vnc' if d.getVar('CARGT_WESTON_VNC') == '1' else ''} \
     util-linux \
     util-linux-lsblk \
     iperf3 \
