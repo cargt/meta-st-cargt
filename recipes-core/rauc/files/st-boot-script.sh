@@ -478,7 +478,11 @@ set-state)
             commit_baseline "$current" "$(echo $bad)" "$pending"
         else
             # Only clears a bad mark; making it boot is set-primary's job.
-            echo "rauc_bad=$(bad_list del "$bank")" | setenv_atomic
+            # Read the env before starting fw_setenv: it takes the env lock
+            # and then waits on stdin, so a fw_printenv inside the pipeline
+            # (bad_list) could wait for that lock forever.
+            bad=$(bad_list del "$bank")
+            echo "rauc_bad=$bad" | setenv_atomic
         fi
         ;;
     bad)
