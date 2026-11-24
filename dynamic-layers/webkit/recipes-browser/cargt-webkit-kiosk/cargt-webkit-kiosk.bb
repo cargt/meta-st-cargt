@@ -6,7 +6,7 @@ LICENSE = "MIT"
 LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
 
 # The page shows the same logo as the boot splash.
-FILESEXTRAPATHS:prepend := "${THISDIR}/../../recipes-core/psplash/files:"
+FILESEXTRAPATHS:prepend := "${THISDIR}/../../../../recipes-core/psplash/files:"
 
 SRC_URI = " \
     file://index.html \
