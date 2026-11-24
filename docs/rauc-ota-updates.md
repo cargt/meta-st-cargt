@@ -21,6 +21,15 @@
 > race that could wedge the whole system (§3.8). See §2.5, §3.6, §3.8, and
 > "Testing status" for the full verification history.
 
+> **For QA and field support: an update can take one extra reboot.**
+> When several updates are installed back to back, every 4th one is
+> deferred (see "Deferred arm" in §2.5): the board first comes back up on
+> the version it was already running, which hawkBit and `rauc status`
+> report as the old version, and once that boot has finished (after
+> `rauc-mark-good`) it reboots once more on its own into the new version.
+> This is expected, not a failed update. Wait for the second reboot
+> before judging the result.
+
 ## 1. Overview
 
 For NXP-based boards in this org, remote firmware updates go through
@@ -273,9 +282,24 @@ interactive prompt with no recovery attempt.
   |---|---|---|
   | `get-primary` | `rauc status`, D-Bus | Prints the bank the next boot lands on: `bootcmd`'s bank, or `altbootcmd`'s if bootcount is already past `bootlimit`. |
   | `get-state X` | `rauc status`, D-Bus, and the status fetch inside `mark-good` | Prints `bad` if X is in `rauc_bad`, or X is `bootcmd`'s bank, not running, and its trial is exhausted; otherwise `good`. No writes. |
-  | `set-primary X` | `rauc install` after writing; `rauc status mark-active` | `bootcmd`→X, `altbootcmd`→other, `bootlimit=3`, `bootcount=0`, `upgrade_available=1` (0 if X is the running bank), removes X from `rauc_bad`. |
+  | `set-primary X` | `rauc install` after writing; `rauc status mark-active` | `bootcmd`→X, `altbootcmd`→other, `bootlimit=3`, `bootcount=0`, `upgrade_available=1` (0 if X is the running bank), removes X from `rauc_bad`. If X isn't running, it also puts X's FIP into FWU trial, as long as X's bootfs already says `rauc.slot=X`. That's always true for `mark-active`. During `rauc install` into B the bootfs isn't patched yet, so `post-install.sh` arms the trial instead. If X is the running bank (`mark-active booted`), it FWU-accepts X, which cancels a pending trial of the other bank (unless TF-A is already running the other bank's FIP). It refuses a bank with no ext4 rootfs. If TF-A's FIP trial counter is at 1 it defers instead (see below). It writes U-Boot's env before the FWU metadata, so TF-A never trials a FIP whose rootfs U-Boot won't boot; if the metadata write fails it points U-Boot back at the running bank. |
   | `set-state X good` | `rauc status mark-good` (`rauc-mark-good.service`) | X running: FWU-accept X, resync `bootcmd`/`altbootcmd` to X, disarm; if we got here by fallback (trial exhausted), also adds the failed bank to `rauc_bad`. If an install into the other bank is pending and not yet booted, only clears X's bad mark (a manual `mark-good` before the reboot doesn't cancel the update). X not running: only clears X's bad mark. |
-  | `set-state X bad` | `rauc install` (target, before writing); `rauc status mark-bad` | X not running: adds X to `rauc_bad`, re-baselines on the running bank (cancels a pending boot into X). X running: switches to the other bank (FWU-accepted, no trial) — refused if the other bank is in `rauc_bad` or has no ext4 superblock on its rootfs (e.g. the empty `-b` bank of a freshly flashed board). |
+  | `set-state X bad` | `rauc install` (target, before writing); `rauc status mark-bad` | X not running: adds X to `rauc_bad`, re-baselines on the running bank (cancels a pending boot into X). Refused while TF-A is running X's FIP under the running rootfs (a FIP fallback not yet rebooted out of), since re-baselining would accept the FIP that just failed: reboot, then install. X running: switches to the other bank (FWU-accepted, no trial) — refused if the other bank is in `rauc_bad` or has no ext4 superblock on its rootfs (e.g. the empty `-b` bank of a freshly flashed board). |
+  | `arm-pending` | `cargt-rauc-arm-pending.service`, after `rauc-mark-good` on every boot | Finishes a deferred install: if `cargt_arm_pending` names a bank, TF-A booted the running bank's own FIP and its counter is above 1, FWU-trial the pending bank (as `post-install.sh` would have), arm U-Boot's trial and reboot. Cancels it if the bank is running, bad or empty. |
+
+  **Deferred arm.** TF-A BL2 decrements its FIP trial counter (TAMP
+  backup register 48, bits [7:4]) on every boot of a bank in trial, and
+  refills it to 4 only when it boots an accepted bank. When updates are
+  installed back to back, every reboot is a trial boot, so the counter
+  goes 4 → 3 → 2 → 1; at 1 the next new FIP would get no trial boot and
+  TF-A would run the old FIP straight away. Linux can't write the counter,
+  so `set-primary` then keeps the running bank primary and records
+  `cargt_arm_pending=X`, and `post-install.sh` skips the FWU trial. The
+  next reboot boots the accepted bank (refilling the counter), and
+  `arm-pending` arms X and reboots once more. Net effect: every 4th
+  back-to-back update takes one extra reboot. Any later `set-primary`,
+  `set-state <other> bad` (the start of another install) or fallback
+  cancels a pending arm.
 
   `rauc_bad` is a new U-Boot env variable (space-separated bootnames)
   owned by this script; U-Boot itself ignores it. Every change is
@@ -351,7 +375,15 @@ just kept silently feeding the watchdog through the entire hang,
 forever. **Fixed** by adding
 `# CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED is not set` to
 `cargt_rauc_kernel_config_mods.config` (gated on the RAUC feature, since
-a non-RAUC board doesn't need this behavior changed). **Confirmed working
+a non-RAUC board doesn't need this behavior changed). *Superseded since:*
+an unbounded auto-feed was the problem, not the auto-feed itself. A
+watchdog left unfed through the initrd also reset boards whose first
+boot legitimately took longer than the 32 s timeout (e2fsck and resize of
+a large userfs), so `cargt_watchdog_hardening_kernel_config_mods.config`
+now sets `CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED=y` with
+`CONFIG_WATCHDOG_OPEN_TIMEOUT=120`: the kernel feeds the watchdog for at
+most 120 s, and a hang before systemd still resets the board about 150 s
+in. The RAUC fragment no longer touches it. **Confirmed working
 on real hardware**: after deploying the fixed kernel, the identical
 corrupted-`root=` sabotage now reliably triggers
 `E/TC Panic 'Watchdog' at .../stm32_iwdg_it_handler` (OP-TEE's own
@@ -534,8 +566,8 @@ RAUC A/B OTA update cycle confirmed working on the SD card.
 | `recipes-bsp/u-boot/u-boot-stm32mp/0008-reset-distro_bootpart-around-scan_dev_for_boot_part.patch` | Fixes the autoboot partition-scan drift bug (§3.7) — clears `distro_bootpart` before and after `scan_dev_for_boot_part`'s loop |
 | `recipes-bsp/trusted-firmware-a/tf-a-stm32mp/0002-add-logs-for-demo-purpose.patch` | NOTICE-level bank-selection logging, for visibility during bring-up (drop for production) |
 | `recipes-bsp/u-boot/libubootenv/<machine>/fw_env.config` | A/B machines point at `/run/cargt-part/u-boot-env`, not `/dev/disk/by-partlabel/u-boot-env` (§2.4); other machines keep by-partlabel |
-| `recipes-kernel/linux/linux-stm32mp/6.6/cargt_rauc_kernel_config_mods.config` | `CONFIG_BLK_DEV_LOOP`, `CONFIG_SQUASHFS`, `CONFIG_MD`, `CONFIG_BLK_DEV_DM`, `CONFIG_BLK_DEV_NBD`, `CONFIG_DM_VERITY`, `CONFIG_CRYPTO_SHA256` — required for RAUC's dm-verity bundle format; also `# CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED is not set` (§2.5's root cause #2) |
-| `recipes-kernel/linux/linux-stm32mp/6.6/cargt_watchdog_hardening_kernel_config_mods.config` | `CONFIG_DETECT_HUNG_TASK` + `CONFIG_BOOTPARAM_HUNG_TASK_PANIC` + `CONFIG_WQ_WATCHDOG` (§3.8) — applied unconditionally, not RAUC-gated, since it benefits any board with a hardware watchdog armed |
+| `recipes-kernel/linux/linux-stm32mp/6.6/cargt_rauc_kernel_config_mods.config` | `CONFIG_BLK_DEV_LOOP`, `CONFIG_SQUASHFS`, `CONFIG_MD`, `CONFIG_BLK_DEV_DM`, `CONFIG_BLK_DEV_NBD`, `CONFIG_DM_VERITY`, `CONFIG_CRYPTO_SHA256` — required for RAUC's dm-verity bundle format |
+| `recipes-kernel/linux/linux-stm32mp/6.6/cargt_watchdog_hardening_kernel_config_mods.config` | `CONFIG_DETECT_HUNG_TASK` + `CONFIG_BOOTPARAM_HUNG_TASK_PANIC` + `CONFIG_WQ_WATCHDOG` (§3.8), and `CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED=y` with `CONFIG_WATCHDOG_OPEN_TIMEOUT=120` (§2.5) — applied unconditionally, not RAUC-gated, since it benefits any board with a hardware watchdog armed |
 | `recipes-kernel/linux/linux-stm32mp/6.6/0010-serial-stm32-fix-break_ctl-pm_runtime-race.patch`, `0012-bluetooth-btnxpuart-stop-ps-timer-work-before-close.patch` | The Bluetooth power-save race fix (`0012`) and its predecessor (`0010`, kept but not sufficient alone — see §3.8) |
 | `recipes-core/rauc/rauc_%.bbappend` + `files/0001-support-bin-extension.patch` | Patches RAUC's `update_handler.c` so it accepts `*.bin` images as `raw` slot type (needed for the fip binary). Applied unconditionally (harmless without A/B) |
 | `recipes-core/rauc/rauc-conf.bbappend` + `files/<machine>/system.conf`, `files/post-install.sh`, `files/st-boot-script.sh`, `files/ca.cert.pem` | The actual RAUC config + custom bootloader backend (§2.5) + post-install patching logic (§2.3) — `system.conf` is per-machine (only its `compatible=` line differs), one subdirectory per board. Only installed on A/B machines; others get meta-rauc's stock example config. `PACKAGE_ARCH = MACHINE_ARCH` |
@@ -960,7 +992,7 @@ rauc status --detailed                 # read-only: never accepts/disarms anythi
 rauc status mark-good                  # accept the running (trial) bank
 rauc status mark-bad other             # cancel a pending, not-yet-booted install
 rauc status mark-bad booted            # switch to the other bank on next boot
-rauc status mark-active other          # make the other bank primary (arms a trial)
+rauc status mark-active other          # make the other bank primary (arms a U-Boot and a TF-A FIP trial)
 /usr/lib/rauc/st-boot-script.sh get-primary      # bank the next boot lands on
 /usr/lib/rauc/st-boot-script.sh get-state B      # good | bad
 fw_printenv bootcmd altbootcmd upgrade_available bootcount bootlimit rauc_bad
@@ -1317,7 +1349,8 @@ good.
     the kernel silently auto-feed the watchdog through any pre-systemd
     hang. **Fixed and confirmed on real hardware**: the identical
     corrupted-`root=` sabotage now reliably triggers a watchdog panic
-    and clean reset ~20-30s into the hang.
+    and clean reset ~20-30s into the hang. (Since replaced by a bounded
+    auto-feed, `CONFIG_WATCHDOG_OPEN_TIMEOUT=120`, see §2.5.)
   - A separate, unrelated U-Boot autoboot partition-scan bug
     (`distro_bootpart` never resets, drifting to the wrong partition
     across boots) was found and fixed with a real patch
