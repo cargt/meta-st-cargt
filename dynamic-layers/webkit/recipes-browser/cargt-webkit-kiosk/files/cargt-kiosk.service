@@ -1,0 +1,25 @@
+[Unit]
+Description=Cargt WebKit kiosk: the demo page full screen in cog
+# A user unit of the weston session. ST's weston-graphical-session starts
+# weston.service directly (graphical-session.target is never reached), so
+# the kiosk hangs off weston.service. Weston is Type=notify, so its Wayland
+# socket is up once weston.service is active.
+Requires=weston.service
+After=weston.service
+PartOf=weston.service
+
+[Service]
+Environment=WAYLAND_DISPLAY=wayland-0
+Environment=COG_PLATFORM_WL_VIEW_FULLSCREEN=1
+# Pace WebKit's frames with a timer, not its DRM vblank monitor. On STM32MP25
+# with a DSI panel, the monitor's first vblank query can land while Weston is
+# still enabling the DSI bridge and panel. The LTDC scanout-position read it
+# triggers then hangs the CPU, and the IWDG resets the board (reset loop).
+Environment=WEBKIT_FORCE_VBLANK_TIMER=1
+# Console messages go to the journal, where the page logs its frame rate.
+ExecStart=/usr/bin/cog -P wl --enable-write-console-messages-to-stdout=true file:///usr/share/cargt-webkit-kiosk/index.html
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=weston.service
