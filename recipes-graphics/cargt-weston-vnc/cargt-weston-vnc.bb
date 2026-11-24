@@ -18,8 +18,9 @@ SRC_URI = " \
 # "1": let the viewer log in when the user Weston runs as (weston) has an
 # empty password, as on dev images. Only for boards on a closed network,
 # such as a test rack: anyone who reaches port 5900 then gets the desktop,
-# and any terminal on it. Default "0": give weston a password (passwd
-# weston) first.
+# and any terminal on it. pam_unix doesn't check the typed password for an
+# account without one, so any password works and the lockout never triggers.
+# Default "0": give weston a password (passwd weston) first.
 CARGT_WESTON_VNC_EMPTY_PASSWORD ?= "0"
 S = "${UNPACKDIR}"
 
