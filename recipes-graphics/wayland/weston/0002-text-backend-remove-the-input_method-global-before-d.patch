@@ -1,0 +1,112 @@
+From 84977b496d00c98e5c0176b22e368edf7a697b6a Mon Sep 17 00:00:00 2001
+From: Tim Carney <tim.carney@cargt.com>
+Date: Thu, 19 Nov 2026 11:56:22 -0600
+Subject: [PATCH] text-backend: remove the input_method global before
+ destroying it
+
+The input_method global goes away with its seat. With screen-share, an RDP
+peer that drops during the handshake makes the screen-share seat in the
+parent compositor appear and disappear within milliseconds; weston-keyboard,
+which binds every input_method global it sees, then hits "invalid global
+zwp_input_method_v1" and is killed (and respawned).
+
+Remove the global first and destroy it 5 s later, and hand out an inert
+object to a bind that arrives after the seat is gone.
+
+Upstream-Status: Pending
+---
+ frontend/text-backend.c | 59 +++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 57 insertions(+), 2 deletions(-)
+
+diff --git a/frontend/text-backend.c b/frontend/text-backend.c
+index 73a1eda3..656fe103 100644
+--- a/frontend/text-backend.c
++++ b/frontend/text-backend.c
+@@ -870,12 +870,24 @@ bind_input_method(struct wl_client *client,
+ 		  uint32_t id)
+ {
+ 	struct input_method *input_method = data;
+-	struct text_backend *text_backend = input_method->text_backend;
++	struct text_backend *text_backend;
+ 	struct wl_resource *resource;
+ 
+ 	resource =
+ 		wl_resource_create(client,
+ 				   &zwp_input_method_v1_interface, 1, id);
++	if (!resource) {
++		wl_client_post_no_memory(client);
++		return;
++	}
++
++	/* The seat went away while this bind was in flight (the global is
++	 * removed but not destroyed yet): hand out an inert object. */
++	if (!input_method) {
++		wl_resource_set_implementation(resource, NULL, NULL, NULL);
++		return;
++	}
++	text_backend = input_method->text_backend;
+ 
+ 	if (input_method->input_method_binding != NULL) {
+ 		wl_resource_post_error(resource,
+@@ -897,6 +909,48 @@ bind_input_method(struct wl_client *client,
+ 	input_method->input_method_binding = resource;
+ }
+ 
++struct input_method_dead_global {
++	struct wl_global *global;
++	struct wl_event_source *source;
++};
++
++static int
++input_method_global_destroy_timer(void *data)
++{
++	struct input_method_dead_global *dead = data;
++
++	wl_global_destroy(dead->global);
++	wl_event_source_remove(dead->source);
++	free(dead);
++	return 0;
++}
++
++/* Remove the global now and destroy it a little later, so that a client
++ * (weston-keyboard) whose bind is already in flight doesn't get a fatal
++ * "invalid global" error when a seat comes and goes quickly (the
++ * screen-share seat for an RDP peer that drops during the handshake). */
++static void
++input_method_global_remove(struct weston_compositor *ec,
++			   struct wl_global *global)
++{
++	struct wl_event_loop *loop = wl_display_get_event_loop(ec->wl_display);
++	struct input_method_dead_global *dead;
++
++	wl_global_set_user_data(global, NULL);
++	wl_global_remove(global);
++
++	dead = xzalloc(sizeof *dead);
++	dead->source = wl_event_loop_add_timer(loop,
++			input_method_global_destroy_timer, dead);
++	if (!dead->source) {
++		free(dead);
++		wl_global_destroy(global);
++		return;
++	}
++	dead->global = global;
++	wl_event_source_timer_update(dead->source, 5000);
++}
++
+ static void
+ input_method_notifier_destroy(struct wl_listener *listener, void *data)
+ {
+@@ -909,7 +963,8 @@ input_method_notifier_destroy(struct wl_listener *listener, void *data)
+ 	if (input_method->input_method_binding)
+ 		wl_resource_set_user_data(input_method->input_method_binding, NULL);
+ 
+-	wl_global_destroy(input_method->input_method_global);
++	input_method_global_remove(input_method->seat->compositor,
++				   input_method->input_method_global);
+ 	wl_list_remove(&input_method->destroy_listener.link);
+ 	input_method->seat->input_method = NULL;
+ 
+-- 
+2.34.1
+

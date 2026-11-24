@@ -1,0 +1,97 @@
+#!/bin/sh
+# Mirror the panel over VNC: write a copy of weston.ini that loads the VNC
+# backend next to DRM ([core] backend=drm,vnc) and makes the VNC output a
+# mirror of the connected display ([output] mirror-of), plus an environment
+# file that adds --config=<that copy> to Weston's OPTARGS (the user-unit
+# drop-in weston.service.d/cargt-vnc.conf reads it). Only Weston's own
+# command line changes: the session keeps its normal XDG directories. The
+# VNC output stays off until a viewer connects, so an idle board pays
+# almost nothing.
+#
+# Runs as root from cargt-weston-vnc.service, after cargt-weston-spi-panel
+# and before the Weston session, and builds on the weston.ini that the SPI
+# panel script wrote, if any. Every run starts from an empty $dir, so a
+# restart regenerates the same files, and a run that turns VNC off leaves
+# nothing behind. Port 5900, TLS with a per-board key pair, login as the
+# user Weston runs as (weston), with its password (see the PAM file). shared-seat: VNC drives the board's own
+# seat, because a Chromium kiosk ignores input from a second seat.
+#
+# Off switch: touch /usr/local/weston-vnc/disabled, then reboot (or restart
+# this service and the Weston session).
+# Pick a display other than the first connected one: write its connector
+# name (e.g. HDMI-A-1) to /usr/local/weston-vnc/output.
+conf=/usr/local/weston-vnc
+dir=/run/cargt-weston-vnc
+# Frames per second sent to the viewer at most.
+refresh_rate=12
+
+rm -rf "$dir"
+[ -e "$conf/disabled" ] && exit 0
+
+output=$(cat "$conf/output" 2>/dev/null)
+if [ -z "$output" ]; then
+    for s in /sys/class/drm/card*-*/status; do
+        [ "$(cat "$s" 2>/dev/null)" = connected ] || continue
+        output=${s%/status}
+        output=${output##*/card[0-9]-}
+        break
+    done
+fi
+if [ -z "$output" ]; then
+    echo "cargt-weston-vnc: no connected display to mirror, VNC stays off" >&2
+    exit 0
+fi
+
+# ST: Weston runs as the weston user, which must read the key pair. Make it
+# once per board on /usr/local (userfs, kept across RAUC updates); umask
+# 077 so the key is never readable by others, even briefly.
+if [ ! -s "$conf/tls.key" ] || [ ! -s "$conf/tls.crt" ]; then
+    mkdir -p "$conf"
+    if ! err=$(umask 077 && openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+            -subj "/CN=$(hostname)" -keyout "$conf/tls.key" -out "$conf/tls.crt" 2>&1); then
+        echo "cargt-weston-vnc: can't make the TLS key pair in $conf, VNC stays off: ${err##*
+}" >&2
+        rm -f "$conf/tls.key" "$conf/tls.crt"
+        exit 0
+    fi
+fi
+chown weston:weston "$conf/tls.key" "$conf/tls.crt"
+chmod 0600 "$conf/tls.key"
+
+base=/etc/xdg/weston/weston.ini
+[ -f /run/cargt-weston/weston.ini ] && base=/run/cargt-weston/weston.ini
+
+mkdir -p "$dir"
+# pam_faillock's tally (see /etc/pam.d/weston-remote-access): Weston checks
+# VNC logins as weston, so that user must be able to write it.
+install -d -m 0700 -o weston -g weston "$dir/faillock"
+{
+    sed -e '/^backends\{0,1\}=/d' -e '/^\[core\]/a backend=drm,vnc' "$base"
+    grep -q '^\[core\]' "$base" || printf '\n[core]\nbackend=drm,vnc\n'
+    cat <<EOT
+
+[vnc]
+refresh-rate=$refresh_rate
+shared-seat=true
+tls-cert=$conf/tls.crt
+tls-key=$conf/tls.key
+
+[output]
+name=vnc
+mirror-of=$output
+EOT
+} > "$dir/weston.ini"
+
+# Keep the OPTARGS from /etc/default/weston (ST sets the renderer there):
+# this file is read after it and replaces the variable. Read it as systemd
+# does, not by sourcing it: ST writes "OPTARGS= --renderer=gl", which sh
+# would run as a command.
+optargs=$(sed -n -e 's/^[[:space:]]*OPTARGS=[[:space:]]*//p' /etc/default/weston 2>/dev/null | tail -n 1)
+optargs=${optargs#\"}; optargs=${optargs%\"}
+echo "OPTARGS=$optargs --config=$dir/weston.ini" > "$dir/env"
+chmod 0755 "$dir"; chmod 0644 "$dir/weston.ini" "$dir/env"
+# Log the certificate fingerprint, so a viewer (or the rack manager) can
+# pin it instead of trusting a self-signed certificate blindly.
+fp=$(openssl x509 -noout -fingerprint -sha256 -in "$conf/tls.crt" 2>/dev/null)
+echo "cargt-weston-vnc: mirroring $output on port 5900, certificate ${fp:-fingerprint unreadable}"
+exit 0
