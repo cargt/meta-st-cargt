@@ -452,17 +452,23 @@ set-state)
             # the other one failed - in the latter case, record the failed
             # bank as bad before the trial counters that prove it are reset.
             fip=$(booted_fip_bank)
+            failed_trial=
             if [ -z "$fip" ]; then
                 echo "warning: can't read the booted FIP bank from TAMP, assuming $current" >&2
-            elif [ "$fip" != "$current" ] && [ "$(bootcmd_bootname)" = "$fip" ] && trial_exhausted; then
-                # U-Boot's bootcount gave up on the trial bank: TF-A ran that
-                # bank's FIP fine, but its rootfs never reached mark-good, so
-                # U-Boot fell back to our rootfs via altbootcmd. That is a
-                # failed trial of bank $fip, not a failed FIP $current. The
-                # code below handles it like any fallback: mark $fip bad and
-                # re-accept $current, FWU metadata included, so TF-A returns
-                # to this bank's FIP on the next boot.
-                echo "bank $fip failed its trial boot: U-Boot fell back to rootfs $current while TF-A ran FIP $fip" >&2
+            elif [ "$fip" != "$current" ] && [ "$(bootcmd_bootname)" = "$fip" ]; then
+                # TF-A ran the FIP of the bank bootcmd names, but U-Boot ended
+                # up booting our rootfs instead: bank $fip's own bootfs/rootfs
+                # could not be booted. Either its bootcount ran out and U-Boot
+                # ran altbootcmd, or - before that - bootcmd_stm32mp found no
+                # kernel on bootfs-$fip and its distro scan fell through to
+                # our bootfs on the next partition (seen with a bundle whose
+                # bootfs has no Image.gz: bootcount 1, upgrade_available
+                # still 1). Both are a failed trial of bank $fip, not a failed
+                # FIP $current: mark $fip bad and re-accept $current, FWU
+                # metadata included, so TF-A returns to this bank's FIP on
+                # the next boot.
+                echo "bank $fip failed its trial boot: U-Boot booted rootfs $current while TF-A ran FIP $fip" >&2
+                failed_trial=$fip
             elif [ "$fip" != "$current" ]; then
                 # TF-A rejected this bank's FIP and booted the other bank's
                 # firmware under our rootfs. Never accept a FIP that didn't
@@ -477,7 +483,12 @@ set-state)
                 exit 1
             fi
             bad=$(bad_list del "$bank")
-            if [ "$(getenv upgrade_available)" = "1" ] && [ "$(bootcmd_bootname)" != "$current" ]; then
+            if [ -n "$failed_trial" ]; then
+                case " $bad " in
+                    *" $failed_trial "*) ;;
+                    *) bad="$bad $failed_trial" ;;
+                esac
+            elif [ "$(getenv upgrade_available)" = "1" ] && [ "$(bootcmd_bootname)" != "$current" ]; then
                 if ! trial_exhausted; then
                     # An install into the other bank is pending and hasn't
                     # been booted yet (mark-good run by hand before the
