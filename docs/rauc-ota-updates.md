@@ -165,7 +165,12 @@ guidance above.
    `cargt-rauc-deadline.timer` covers it: 10 min after boot,
    `st-boot-script.sh deadline` reboots if the running bank is still on
    trial and `rauc-mark-good` hasn't run, and U-Boot counts that as a
-   failed boot.
+   failed boot. A bank U-Boot can't boot at all (no kernel, broken
+   `extlinux.conf`) is covered by the `;reset` at the end of the
+   `bootcmd`/`altbootcmd` that `st-boot-script.sh` writes: without it
+   `bootcmd_stm32mp` returns to the `STM32MP>` prompt, which keeps
+   servicing the watchdog, so the board never resets and bootcount never
+   advances.
 
 ### 2.3 Update flow (what `rauc install` actually does)
 

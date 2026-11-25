@@ -52,10 +52,17 @@ BOOTLIMIT=3
 PART_PREFIX=/run/cargt-part
 UPDATE_METADATA=/usr/lib/fwu/update_metadata.sh
 
+# bootcmd_stm32mp returns to the U-Boot prompt when the bank can't be booted
+# (no kernel, bad extlinux.conf), and U-Boot keeps servicing the watchdog at
+# the prompt, so the board would sit there for good: bootcount only counts
+# resets. "reset" after it makes a failed boot count as one, so U-Boot falls
+# back to altbootcmd after bootlimit tries. If both banks are unbootable the
+# board resets in a loop instead of stopping at the prompt; type "stop" at
+# the autoboot prompt to get a console.
 bootcmd_for() {
     case "$1" in
-        A) echo "echo 'Boot A';setenv altboot 0;run bootcmd_stm32mp" ;;
-        B) echo "echo 'Boot B';setenv altboot 1;run bootcmd_stm32mp" ;;
+        A) echo "echo 'Boot A';setenv altboot 0;run bootcmd_stm32mp;reset" ;;
+        B) echo "echo 'Boot B';setenv altboot 1;run bootcmd_stm32mp;reset" ;;
     esac
 }
 
