@@ -1,0 +1,9 @@
+[Unit]
+Description=Reboot a RAUC trial boot that is not marked good in time
+Documentation=file:/usr/lib/rauc/st-boot-script.sh
+ConditionKernelCommandLine=rauc.slot
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/rauc/st-boot-script.sh deadline

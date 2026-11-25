@@ -149,16 +149,23 @@ guidance above.
    other consumer which bank is currently running.
 5. **Trial/good-boot**: a newly-installed bank boots in *trial* state
    (FWU metadata bank_state = `V`, U-Boot `upgrade_available=1`).
-   RAUC's `rauc-mark-good.service` (shipped by the `rauc` recipe itself,
-   no local patch; `After=boot-complete.target`) calls `rauc status
-   mark-good`, which RAUC turns into `st-boot-script.sh set-state <A|B>
+   RAUC's `rauc-mark-good.service` (shipped by the `rauc` recipe itself;
+   `rauc-conf` adds a drop-in, `rauc-mark-good.service.d/cargt.conf`, that
+   orders it `After=multi-user.target` instead of only after
+   `boot-complete.target`) calls `rauc status mark-good`, which RAUC turns into `st-boot-script.sh set-state <A|B>
    good`. That is the one place a trial is accepted: FWU metadata →
    `A` (Accepted), `bootcmd`/`altbootcmd` resynced to the running bank,
    bootcount disarmed. If the trial bank never gets that far, U-Boot's
    bootcount falls back to the other bank after `bootlimit` attempts
-   (§2.5). Nothing currently hooks application-level health checks into
-   `boot-complete.target`, so "good" today means "reached
-   `multi-user.target`".
+   (§2.5). "Good" means "reached `multi-user.target`". Stock
+   `boot-complete.target` only follows `sysinit.target`, so without the
+   drop-in a trial bank was accepted about 25 s into boot even when a unit
+   then hung the boot for good. A boot that hangs before
+   `multi-user.target` keeps systemd alive and feeding the watchdog, so
+   `cargt-rauc-deadline.timer` covers it: 10 min after boot,
+   `st-boot-script.sh deadline` reboots if the running bank is still on
+   trial and `rauc-mark-good` hasn't run, and U-Boot counts that as a
+   failed boot.
 
 ### 2.3 Update flow (what `rauc install` actually does)
 
@@ -285,6 +292,7 @@ interactive prompt with no recovery attempt.
   | `set-primary X` | `rauc install` after writing; `rauc status mark-active` | `bootcmd`→X, `altbootcmd`→other, `bootlimit=3`, `bootcount=0`, `upgrade_available=1` (0 if X is the running bank), removes X from `rauc_bad`. If X isn't running, it also puts X's FIP into FWU trial, as long as X's bootfs already says `rauc.slot=X`. That's always true for `mark-active`. During `rauc install` into B the bootfs isn't patched yet, so `post-install.sh` arms the trial instead. If X is the running bank (`mark-active booted`), it FWU-accepts X, which cancels a pending trial of the other bank (unless TF-A is already running the other bank's FIP). It refuses a bank with no ext4 rootfs. If TF-A's FIP trial counter is at 1 it defers instead (see below). It writes U-Boot's env before the FWU metadata, so TF-A never trials a FIP whose rootfs U-Boot won't boot; if the metadata write fails it points U-Boot back at the running bank. |
   | `set-state X good` | `rauc status mark-good` (`rauc-mark-good.service`) | X running: FWU-accept X, resync `bootcmd`/`altbootcmd` to X, disarm; if we got here by fallback (trial exhausted), also adds the failed bank to `rauc_bad`. If an install into the other bank is pending and not yet booted, only clears X's bad mark (a manual `mark-good` before the reboot doesn't cancel the update). X not running: only clears X's bad mark. |
   | `set-state X bad` | `rauc install` (target, before writing); `rauc status mark-bad` | X not running: adds X to `rauc_bad`, re-baselines on the running bank (cancels a pending boot into X). Refused while TF-A is running X's FIP under the running rootfs (a FIP fallback not yet rebooted out of), since re-baselining would accept the FIP that just failed: reboot, then install. X running: switches to the other bank (FWU-accepted, no trial) — refused if the other bank is in `rauc_bad` or has no ext4 superblock on its rootfs (e.g. the empty `-b` bank of a freshly flashed board). |
+  | `deadline` | `cargt-rauc-deadline.timer`, 10 min after every boot | If `upgrade_available=1`, `bootcmd` names the running bank (it is the one on trial) and `rauc-mark-good` is not active, reboots so U-Boot counts a failed trial boot. Otherwise does nothing. |
   | `arm-pending` | `cargt-rauc-arm-pending.service`, after `rauc-mark-good` on every boot | Finishes a deferred install: if `cargt_arm_pending` names a bank, TF-A booted the running bank's own FIP and its counter is above 1, FWU-trial the pending bank (as `post-install.sh` would have), arm U-Boot's trial and reboot. Cancels it if the bank is running, bad or empty. |
 
   **Deferred arm.** TF-A BL2 decrements its FIP trial counter (TAMP

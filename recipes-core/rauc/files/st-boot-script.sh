@@ -15,9 +15,10 @@
 #                       post-install handler runs)
 #   rauc status       : get-primary, get-state A, get-state B (read-only)
 #   rauc status mark-good (rauc-mark-good.service, after
-#   boot-complete.target) : set-state <booted> good
+#   multi-user.target via rauc-mark-good-cargt.conf) : set-state <booted> good
 #   rauc status mark-bad [booted|other] : set-state <slot> bad
 #   cargt-rauc-arm-pending.service (after rauc-mark-good) : arm-pending
+#   cargt-rauc-deadline.timer (10 min after boot) : deadline
 #
 # get-primary/get-state MUST stay free of side effects: any status query
 # (rauc status, D-Bus GetSlotStatus from an update agent, and even the
@@ -372,6 +373,21 @@ EOF
     else
         echo "set-primary: bank $bank's bootfs doesn't boot rauc.slot=$bank yet; leaving the FWU trial to post-install.sh" >&2
     fi
+    ;;
+
+deadline)
+    # cargt-rauc-deadline.timer, 10 min after every boot: reboot a trial
+    # boot that never got as far as rauc-mark-good (a unit hung the boot
+    # before multi-user.target), so U-Boot counts it as a failed boot and
+    # falls back to the other bank after bootlimit boots. The kernel and
+    # hardware watchdogs don't catch this: systemd is alive and feeding
+    # them. Does nothing unless the running bank is the one on trial.
+    [ "$(getenv upgrade_available)" = "1" ] || exit 0
+    [ "$(bootcmd_bootname)" = "$current" ] || exit 0
+    systemctl -q is-active rauc-mark-good.service && exit 0
+    echo "deadline: bank $current was not marked good in time (trial boot $(getenv bootcount)/$(getenv bootlimit)); rebooting" >&2
+    systemctl stop weston-graphical-session.service 2> /dev/null
+    systemctl --force reboot
     ;;
 
 arm-pending)

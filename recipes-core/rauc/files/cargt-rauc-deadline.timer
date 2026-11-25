@@ -1,0 +1,16 @@
+[Unit]
+Description=Reboot a RAUC trial boot that is not marked good in time
+Documentation=file:/usr/lib/rauc/st-boot-script.sh
+ConditionKernelCommandLine=rauc.slot
+# Started early, so a boot that hangs before timers.target still gets it.
+DefaultDependencies=no
+
+[Timer]
+# Long enough for a slow first boot after an update (first boot after an
+# install runs about 60 s to multi-user.target). A trial boot that has not
+# been marked good by then counts as a failed boot.
+OnBootSec=10min
+AccuracySec=10s
+
+[Install]
+WantedBy=sysinit.target
