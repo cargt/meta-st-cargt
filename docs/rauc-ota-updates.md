@@ -85,6 +85,10 @@ self-healing on a failed boot.
   `fw_env.config`, it holds two redundant environment copies at different
   offsets (`-0x4000` and `-0x2000`, `0x2000` each) — standard
   `libubootenv` redundant-environment behavior.
+  If both copies are ever corrupt, U-Boot falls back to its built-in
+  default env. Its `bootcmd` (`run cargt_bootsel`, patch `0010`) boots the
+  bank whose FIP TF-A actually ran (FWU boot index in TAMP backup register
+  48), not a fixed bank A, so a board committed to bank B keeps booting B.
 
 The `-b` slot of each A/B partition starts **empty** at first flash/build;
 it's populated by the very first `rauc install`.
@@ -577,6 +581,7 @@ RAUC A/B OTA update cycle confirmed working on the SD card.
 | `recipes-bsp/u-boot/u-boot-stm32mp/0006-stm32mpu-update-env-to-support-boot-A-B.patch` | Adds `altboot`/`altbootcmd` env vars to the stm32mp defconfig (ported from ST's `meta-st-ota`) |
 | `recipes-bsp/u-boot/u-boot-stm32mp/0007-enable-bootcount-env-for-ab-rollback-safety.patch` | Disables the (confirmed-inert) `CONFIG_FWU_MULTI_BANK_UPDATE`, enables `CONFIG_BOOTCOUNT_LIMIT`/`CONFIG_BOOTCOUNT_ENV` — the actual rollback-safety mechanism (§2.5) |
 | `recipes-bsp/u-boot/u-boot-stm32mp/0008-reset-distro_bootpart-around-scan_dev_for_boot_part.patch` | Fixes the autoboot partition-scan drift bug (§3.7) — clears `distro_bootpart` before and after `scan_dev_for_boot_part`'s loop |
+| `recipes-bsp/u-boot/u-boot-stm32mp/0010-stm32mp25-default-env-boots-the-bank-TF-A-booted.patch` | Default-env `bootcmd` (`cargt_bootsel`): boot the bank TF-A booted, from the TAMP FWU boot index, and reset after a failed boot (§2.4) |
 | `recipes-bsp/trusted-firmware-a/tf-a-stm32mp/0002-add-logs-for-demo-purpose.patch` | NOTICE-level bank-selection logging, for visibility during bring-up (drop for production) |
 | `recipes-bsp/u-boot/libubootenv/<machine>/fw_env.config` | A/B machines point at `/run/cargt-part/u-boot-env`, not `/dev/disk/by-partlabel/u-boot-env` (§2.4); other machines keep by-partlabel |
 | `recipes-kernel/linux/linux-stm32mp/6.6/cargt_rauc_kernel_config_mods.config` | `CONFIG_BLK_DEV_LOOP`, `CONFIG_SQUASHFS`, `CONFIG_MD`, `CONFIG_BLK_DEV_DM`, `CONFIG_BLK_DEV_NBD`, `CONFIG_DM_VERITY`, `CONFIG_CRYPTO_SHA256` — required for RAUC's dm-verity bundle format |

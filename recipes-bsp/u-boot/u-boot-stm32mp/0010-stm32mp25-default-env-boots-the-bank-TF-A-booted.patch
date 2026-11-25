@@ -1,0 +1,73 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tim Carney <tim.carney@cargt.com>
+Date: Wed, 25 Nov 2026 11:00:00 -0600
+Subject: [PATCH] stm32mp25: default env boots the bank TF-A booted
+
+The built-in bootcmd always booted bank A ("Boot A"). It is used on a new
+board and whenever U-Boot falls back to its default env, e.g. after both
+redundant env copies are corrupt. On a board committed to bank B, TF-A
+still runs FIP B, so that fallback booted rootfs A (the previous image)
+on FIP B.
+
+Read the FWU boot index TF-A BL2 leaves in TAMP backup register 48
+(bits [3:0], 0 = bank A, 1 = bank B; the same field Linux's
+st-boot-script.sh reads) and boot that bank. Like the bootcmd that
+st-boot-script.sh writes, reset after a failed mmc boot rather than
+stopping at the prompt, so the bootcount can advance.
+
+Upstream-Status: Inappropriate [board specific]
+---
+ configs/stm32mp25_defconfig           |  2 +-
+ include/configs/stm32mp25_st_common.h | 21 +++++++++++++++++++++
+ 2 files changed, 22 insertions(+), 1 deletion(-)
+
+diff --git a/configs/stm32mp25_defconfig b/configs/stm32mp25_defconfig
+--- a/configs/stm32mp25_defconfig
++++ b/configs/stm32mp25_defconfig
+@@ -34,7 +34,7 @@
+ CONFIG_DISTRO_DEFAULTS=y
+ CONFIG_BOOTDELAY=1
+ CONFIG_FDT_SIMPLEFB=y
+-CONFIG_BOOTCOMMAND="echo 'Boot A';setenv altboot 0;run bootcmd_stm32mp"
++CONFIG_BOOTCOMMAND="run cargt_bootsel"
+ CONFIG_SYS_PROMPT="STM32MP> "
+ CONFIG_CMD_BDINFO_EXTRA=y
+ CONFIG_CMD_FWU_METADATA=y
+diff --git a/include/configs/stm32mp25_st_common.h b/include/configs/stm32mp25_st_common.h
+--- a/include/configs/stm32mp25_st_common.h
++++ b/include/configs/stm32mp25_st_common.h
+@@ -52,11 +52,32 @@
+ 
+ #define ST_STM32MP25_ALTBOOTCMD "altbootcmd=echo 'Boot B';setenv altboot 1;run bootcmd_stm32mp\0"
+ 
++/*
++ * Default-env boot (a new board, or both env copies lost): boot the bank
++ * whose FIP TF-A BL2 actually ran, from its FWU boot index in TAMP backup
++ * register 48 (bits [3:0]; 0 = bank A, 1 = bank B). A fixed "Boot A" would
++ * otherwise run rootfs A on FIP B once a board has committed to bank B.
++ * Linux's st-boot-script.sh writes an explicit bootcmd on its next state
++ * change. Reset after a failed boot, as its bootcmd does, instead of
++ * stopping at the prompt.
++ */
++#define CARGT_TAMP_FWU_INFO	"0x460101c0"
++#define CARGT_BOOTSEL "cargt_bootsel=" \
++	"setexpr.l cargt_fwu_idx *" CARGT_TAMP_FWU_INFO ";" \
++	"setexpr cargt_fwu_idx ${cargt_fwu_idx} % 2;" \
++	"if test ${cargt_fwu_idx} = 1;" \
++	"then echo 'Boot B (TF-A bank)';setenv altboot 1;" \
++	"else echo 'Boot A (TF-A bank)';setenv altboot 0;fi;" \
++	"setenv cargt_fwu_idx;" \
++	"run bootcmd_stm32mp;" \
++	"if test ${boot_device} = mmc;then reset;fi\0"
++
+ #undef CFG_EXTRA_ENV_SETTINGS
+ #define CFG_EXTRA_ENV_SETTINGS \
+ 	STM32MP_MEM_LAYOUT \
+ 	ST_STM32MP25_BOOTCMD \
+ 	ST_STM32MP25_ALTBOOTCMD \
++	CARGT_BOOTSEL \
+ 	"upgrade_available=0\0" \
+ 	"bootcount=0\0" \
+ 	BOOTENV \
+-- 
+2.34.1
