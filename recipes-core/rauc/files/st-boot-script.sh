@@ -455,20 +455,44 @@ set-state)
             failed_trial=
             if [ -z "$fip" ]; then
                 echo "warning: can't read the booted FIP bank from TAMP, assuming $current" >&2
-            elif [ "$fip" != "$current" ] && [ "$(bootcmd_bootname)" = "$fip" ]; then
-                # TF-A ran the FIP of the bank bootcmd names, but U-Boot ended
-                # up booting our rootfs instead: bank $fip's own bootfs/rootfs
-                # could not be booted. Either its bootcount ran out and U-Boot
-                # ran altbootcmd, or - before that - bootcmd_stm32mp found no
-                # kernel on bootfs-$fip and its distro scan fell through to
-                # our bootfs on the next partition (seen with a bundle whose
-                # bootfs has no Image.gz: bootcount 1, upgrade_available
-                # still 1). Both are a failed trial of bank $fip, not a failed
-                # FIP $current: mark $fip bad and re-accept $current, FWU
-                # metadata included, so TF-A returns to this bank's FIP on
-                # the next boot.
+            elif [ "$fip" != "$current" ] && [ "$(bootcmd_bootname)" = "$fip" ] &&
+                 [ "$(getenv upgrade_available)" = "1" ] && ! is_marked_bad "$current"; then
+                # A trial of bank $fip is armed and TF-A ran its FIP, but
+                # U-Boot ended up booting our rootfs instead: bank $fip's own
+                # bootfs/rootfs could not be booted. Either its bootcount ran
+                # out and U-Boot ran altbootcmd, or - before that -
+                # bootcmd_stm32mp found no kernel on bootfs-$fip and its
+                # distro scan fell through to our bootfs on the next
+                # partition (seen with a bundle whose bootfs has no Image.gz:
+                # bootcount 1, upgrade_available still 1). Both are a failed
+                # trial of bank $fip, not a failed FIP $current: mark $fip bad
+                # and re-accept $current, FWU metadata included, so TF-A
+                # returns to this bank's FIP on the next boot. $current is
+                # the bank the trial started from (altbootcmd), so it is
+                # known good: re-accepting it never clears a bad mark.
                 echo "bank $fip failed its trial boot: U-Boot booted rootfs $current while TF-A ran FIP $fip" >&2
                 failed_trial=$fip
+            elif [ "$fip" != "$current" ] && [ "$(bootcmd_bootname)" = "$fip" ]; then
+                # Same picture with no trial armed (or with $current marked
+                # bad): bank $fip is the accepted one and its FIP ran, but its
+                # bootfs could not be booted and the distro scan fell through
+                # to rootfs $current. That is not a trial result, so change
+                # nothing: re-accepting $current would put FIP $current in
+                # the FWU metadata without a TF-A trial, and clear a bad mark
+                # it may carry from a FIP that failed one. Report it and fail
+                # mark-good. The board keeps running rootfs $current, but
+                # rauc install refuses to write $fip while TF-A runs its FIP
+                # (set-state ... bad below), so repairing it needs a reflash
+                # or a manual set-state by someone who knows FIP $current is
+                # sound.
+                echo "bootcmd names bank $fip and TF-A ran its FIP, but its bootfs could not be booted: U-Boot fell through to rootfs $current" >&2
+                if is_marked_bad "$current"; then
+                    why="bank $current is marked bad"
+                else
+                    why="no trial of bank $fip is armed"
+                fi
+                echo "$why; leaving the FWU metadata and bad marks alone" >&2
+                exit 1
             elif [ "$fip" != "$current" ]; then
                 # TF-A rejected this bank's FIP and booted the other bank's
                 # firmware under our rootfs. Never accept a FIP that didn't
