@@ -89,6 +89,12 @@ SRC_URI += "file://${LINUX_VERSION}/0012-bluetooth-btnxpuart-stop-ps-timer-work-
 # on top of 0005, so it goes with the 00365 carrier like 0005 does.
 SRC_URI += "${@bb.utils.contains('MACHINE_FEATURES', '00365', 'file://${LINUX_VERSION}/0014-drm-panel-ili9881c-run-GLT0557201280IS1-at-60-Hz.patch', '', d)}"
 
+# stm32-csi had no monochrome media bus codes, so a mono sensor (VD56G3)
+# got the default format, the receiver filtered the wrong CSI-2 data type
+# and no frames reached the DCMIPP. Generic driver gap, not tied to one
+# board: apply unconditionally.
+SRC_URI += "file://${LINUX_VERSION}/0015-media-stm32-csi-accept-monochrome-media-bus-codes.patch"
+
 # An LPUART has no receiver timeout, so with RX DMA stm32-usart hands
 # partly filled buffers to the tty only from rx_dma_timer, which ST set
 # to 1000 ms (still so in v6.18-stm32mp-r1). On 00395 the IW61x Bluetooth

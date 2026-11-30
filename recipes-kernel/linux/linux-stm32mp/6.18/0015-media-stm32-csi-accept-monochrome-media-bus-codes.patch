@@ -1,0 +1,43 @@
+From: Cargt <tim.carney@cargt.com>
+Date: Tue, 24 Nov 2026 17:01:26 -0600
+Subject: [PATCH] media: stm32-csi: accept monochrome (Y8/Y10/Y12/Y14) media
+ bus codes
+
+stm32_csi_formats[] lists the YUV, Bayer, RGB565 and JPEG codes but no
+monochrome ones. A mono sensor such as the ST VD56G3 reports
+MEDIA_BUS_FMT_Y8_1X8 (or Y10_1X10), stm32_csi_code_to_fmt() finds no
+entry, and the receiver logs "Unsupported code 8193, use default" and
+programs the default format. Its virtual-channel filter then waits for
+the wrong CSI-2 data type and drops every packet: the sensor streams but
+the DCMIPP gets no frames.
+
+On CSI-2 a monochrome stream uses the same RAW8/RAW10/RAW12/RAW14 data
+types as the Bayer formats of the same depth, so add Y8_1X8, Y10_1X10,
+Y12_1X12 and Y14_1X14 with those data types. The DCMIPP downstream
+already handles Y8 and Y10.
+
+Tested on an STM32MP255F with a VD56G3 (2 lanes, 804 Mbit/s): 1120x1360
+Y8 (V4L2 GREY / libcamera R8) at 60 fps with no CSI errors.
+
+Upstream-Status: Pending
+---
+ drivers/media/platform/st/stm32/stm32-csi.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/drivers/media/platform/st/stm32/stm32-csi.c b/drivers/media/platform/st/stm32/stm32-csi.c
+index ecd0ed8..25c8276 100644
+--- a/drivers/media/platform/st/stm32/stm32-csi.c
++++ b/drivers/media/platform/st/stm32/stm32-csi.c
+@@ -243,6 +243,12 @@ static const struct stm32_csi_fmts stm32_csi_formats[] = {
+ 	FMT_MBUS_DT_DTFMT_BPP(SGRBG14_1X14, RAW14, BPP14, 14),
+ 	FMT_MBUS_DT_DTFMT_BPP(SRGGB14_1X14, RAW14, BPP14, 14),
+ 
++	/* Monochrome (same data types as the Bayer formats) */
++	FMT_MBUS_DT_DTFMT_BPP(Y8_1X8, RAW8, BPP8, 8),
++	FMT_MBUS_DT_DTFMT_BPP(Y10_1X10, RAW10, BPP10, 10),
++	FMT_MBUS_DT_DTFMT_BPP(Y12_1X12, RAW12, BPP12, 12),
++	FMT_MBUS_DT_DTFMT_BPP(Y14_1X14, RAW14, BPP14, 14),
++
+ 	/* RGB 565 */
+ 	FMT_MBUS_DT_DTFMT_BPP(RGB565_1X16, RGB565, BPP8, 8),
+ 
