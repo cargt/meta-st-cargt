@@ -89,6 +89,15 @@ SRC_URI += "file://${LINUX_VERSION}/0012-bluetooth-btnxpuart-stop-ps-timer-work-
 # on top of 0005, so it goes with the 00365 carrier like 0005 does.
 SRC_URI += "${@bb.utils.contains('MACHINE_FEATURES', '00365', 'file://${LINUX_VERSION}/0014-drm-panel-ili9881c-run-GLT0557201280IS1-at-60-Hz.patch', '', d)}"
 
+# An LPUART has no receiver timeout, so with RX DMA stm32-usart hands
+# partly filled buffers to the tty only from rx_dma_timer, which ST set
+# to 1000 ms (still so in v6.18-stm32mp-r1). On 00395 the IW61x Bluetooth
+# UART is LPUART1 with RX DMA, so every HCI event arrived up to 1 s late
+# and bringing the adapter up took ~25 s. Poll every 10 ms instead.
+# Generic driver fix for any LPUART with RX DMA, so apply it
+# unconditionally - see the patch. Numbered 0016 to match scarthgap.
+SRC_URI += "file://${LINUX_VERSION}/0016-serial-stm32-flush-LPUART-RX-DMA-every-10-ms.patch"
+
 SRC_URI:class-devupstream += " file://${LINUX_VERSION}/cargt_00395_kernel_config_mods.config;subdir=fragments/features \
                                file://${LINUX_VERSION}/cargt_00365_kernel_config_mods.config;subdir=fragments/features \
                                file://${LINUX_VERSION}/cargt_00393_kernel_config_mods.config;subdir=fragments/features \
