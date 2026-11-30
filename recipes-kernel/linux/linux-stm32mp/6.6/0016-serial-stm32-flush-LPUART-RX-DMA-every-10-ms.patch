@@ -1,0 +1,46 @@
+From: Tim Carney <tim.carney@cargt.com>
+Date: Mon, 30 Nov 2026 12:00:00 -0600
+Subject: [PATCH] serial: stm32: flush LPUART RX DMA every 10 ms, not 1 s
+
+An LPUART has no receiver timeout (has_rtor is false), so with RX DMA
+the driver hands received bytes to the tty only when a DMA period fills
+or when rx_dma_timer fires, every LPUART_RECEIVE_TIMEOUT_MS. That was
+1000 ms, so every short message sits in the DMA buffer for up to a
+second.
+
+On an STM32MP2 00395 SOM the IW61x Bluetooth controller is on LPUART1
+(46030000) with RX DMA. Each HCI event then reaches the Bluetooth core
+up to a second after the controller sent it, and the events line up on
+the timer's 1.024 s tick (HZ=250). The core sends one command at a
+time, so:
+ - powering the adapter on (HCI Reset plus about 25 init commands)
+   takes about 25 s, at boot and after every power off/on through mgmt;
+ - a GATT server that powers the adapter and waits a few seconds for
+   the Set Powered reply times out;
+ - every BLE exchange that waits for an HCI event is slowed by up to
+   1 s.
+
+Poll every 10 ms instead. The timer only runs while RX DMA is active on
+a port without a receiver timeout, and its callback only reads the DMA
+residue under the port lock.
+
+Upstream-Status: Inappropriate [ST vendor-tree constant; mainline
+stm32-usart has no LPUART RX DMA timer]
+
+Signed-off-by: Tim Carney <tim.carney@cargt.com>
+---
+ drivers/tty/serial/stm32-usart.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/tty/serial/stm32-usart.h b/drivers/tty/serial/stm32-usart.h
+--- a/drivers/tty/serial/stm32-usart.h
++++ b/drivers/tty/serial/stm32-usart.h
+@@ -221,7 +221,7 @@
+ #define STM32_USART_TIMEOUT_USEC USEC_PER_SEC /* 1s timeout in µs */
+ #define STM32_USART_AUTOSUSPEND_DELAY_MS 500
+ 
+-#define LPUART_RECEIVE_TIMEOUT_MS 1000
++#define LPUART_RECEIVE_TIMEOUT_MS 10
+ 
+ struct stm32_port {
+ 	struct uart_port port;

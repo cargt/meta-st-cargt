@@ -109,6 +109,14 @@ SRC_URI += "${@bb.utils.contains('MACHINE_FEATURES', '00365', 'file://${LINUX_VE
 # before video). Applies on top of 0005/0014, so 00365 only like them.
 SRC_URI += "${@bb.utils.contains('MACHINE_FEATURES', '00365', 'file://${LINUX_VERSION}/0015-drm-panel-ili9881c-send-display-on-before-video-starts.patch', '', d)}"
 
+# An LPUART has no receiver timeout, so with RX DMA stm32-usart hands
+# partly filled buffers to the tty only from rx_dma_timer, which ST set
+# to 1000 ms. On 00395 the IW61x Bluetooth UART is LPUART1 with RX DMA,
+# so every HCI event arrived up to 1 s late and bringing the adapter up
+# took ~25 s. Poll every 10 ms instead. Generic driver fix for any
+# LPUART with RX DMA, so apply it unconditionally - see the patch.
+SRC_URI += "file://${LINUX_VERSION}/0016-serial-stm32-flush-LPUART-RX-DMA-every-10-ms.patch"
+
 SRC_URI:class-devupstream += " file://${LINUX_VERSION}/cargt_00395_kernel_config_mods.config;subdir=fragments/features \
                                file://${LINUX_VERSION}/cargt_00378_kernel_config_mods.config;subdir=fragments/features \
                                file://${LINUX_VERSION}/cargt_00365_kernel_config_mods.config;subdir=fragments/features \
