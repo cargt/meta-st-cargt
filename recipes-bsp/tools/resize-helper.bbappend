@@ -40,6 +40,13 @@ SRC_URI:append = "${@bb.utils.contains('COMBINED_FEATURES', 'rauc', ' file://000
 # ever needs it would have to take 0003 too.
 SRC_URI:append = "${@bb.utils.contains('COMBINED_FEATURES', 'rauc', ' file://0004-extend-userfs-gpt-partition-before-growing-it.patch', '', d)}"
 
+# The rootfs-a/-b ext4 image is built smaller than the fixed-size slot it is
+# flashed into, and 0002 stopped growing "/", so the root filesystem never
+# filled its slot. This did hit rootfs-full on rack boards. Grow only the
+# mounted rootfs, online (no fsck, no unmount): runs once per freshly
+# installed slot, since the script disables its own unit. See the patch.
+SRC_URI:append = "${@bb.utils.contains('COMBINED_FEATURES', 'rauc', ' file://0005-grow-mounted-rootfs-online.patch', '', d)}"
+
 # sgdisk/resizepart/lsblk (0004's patch) were only ever present on the
 # test images incidentally, pulled in by something else - make them a
 # real dependency so this doesn't silently no-op (its failure mode is

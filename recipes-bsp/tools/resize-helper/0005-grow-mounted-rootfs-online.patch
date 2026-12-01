@@ -1,0 +1,48 @@
+From: CARGT <engineering@cargt.com>
+Subject: [PATCH] resize-helper: grow the mounted rootfs slot online
+
+The rootfs ext4 image is built smaller than the fixed-size rootfs-a/-b
+slot (3G) it is flashed into: e.g. 2.0G on a wrynose image (capped by
+IMAGE_ROOTFS_MAXSIZE) and 1.4G on scarthgap. 0002 removed the
+systemd-growfs call for / (to avoid a slow fsck+resize of every
+filesystem on each OTA first boot), so nothing ever grows it, and the
+image content plus netdata filled it to 100% on several rack DUTs.
+
+Grow only the mounted rootfs, online: systemd-growfs / (or resize2fs on
+the root device as fallback). There is no fsck, bad-blocks scan or
+unmount, and it is a no-op when the filesystem already fills the
+partition. The script disables its own unit before this point and every
+OTA install brings a fresh enabled copy, so it runs once per
+freshly-installed slot, not on every boot. /boot and /vendor stay
+untouched, as in 0002.
+
+Tested by hand: online resize2fs of / on 209743, 203954 and 215520
+grew 2.0G/1.8G/1.4G to 2.8G with no reboot. This patch itself is not yet
+tested on a board.
+
+Upstream-Status: Pending [not sent upstream - specific to a custom A/B
+partition scheme]
+
+--- a/resize-helper
++++ b/resize-helper
+@@ -129,6 +129,20 @@
+     exit 0;
+ fi
+ 
++# Grow the mounted rootfs slot's own ext4 filesystem to fill its partition.
++# The image is built smaller than the fixed-size rootfs-a/-b slot it gets
++# flashed into, and 0002 stopped touching it, so it was never grown. This is
++# an online grow of "/": no fsck/bad-blocks scan, no unmount, and a no-op if
++# the filesystem already fills the partition. This script disables its own
++# unit above and every OTA install brings a fresh (enabled) copy, so this
++# runs once per freshly-installed slot, not on every boot.
++root_device=$(findmnt --noheadings --output=SOURCE / 2>/dev/null | cut -d'[' -f1)
++if [ -f /lib/systemd/systemd-growfs ]; then
++    /lib/systemd/systemd-growfs / > /dev/kmsg 2>&1
++elif [ -b "$root_device" ]; then
++    ${RESIZE2FS} "$root_device" > /dev/kmsg 2>&1
++fi
++
+ if [ -f /lib/systemd/systemd-growfs ]; then
+     echo "RESIZE-HELPER: Using systemd-growfs" > /dev/kmsg
+     # force to mount partitions
