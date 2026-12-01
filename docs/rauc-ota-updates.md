@@ -85,6 +85,10 @@ self-healing on a failed boot.
   `fw_env.config`, it holds two redundant environment copies at different
   offsets (`-0x4000` and `-0x2000`, `0x2000` each) — standard
   `libubootenv` redundant-environment behavior.
+  If both copies are ever corrupt, U-Boot falls back to its built-in
+  default env. Its `bootcmd` (`run cargt_bootsel`, patch `0010`) boots the
+  bank whose FIP TF-A actually ran (FWU boot index in TAMP backup register
+  48), not a fixed bank A, so a board committed to bank B keeps booting B.
 
 The `-b` slot of each A/B partition starts **empty** at first flash/build;
 it's populated by the very first `rauc install`.
@@ -149,16 +153,28 @@ guidance above.
    other consumer which bank is currently running.
 5. **Trial/good-boot**: a newly-installed bank boots in *trial* state
    (FWU metadata bank_state = `V`, U-Boot `upgrade_available=1`).
-   RAUC's `rauc-mark-good.service` (shipped by the `rauc` recipe itself,
-   no local patch; `After=boot-complete.target`) calls `rauc status
-   mark-good`, which RAUC turns into `st-boot-script.sh set-state <A|B>
+   RAUC's `rauc-mark-good.service` (shipped by the `rauc` recipe itself;
+   `rauc-conf` adds a drop-in, `rauc-mark-good.service.d/cargt.conf`, that
+   orders it `After=multi-user.target` instead of only after
+   `boot-complete.target`) calls `rauc status mark-good`, which RAUC turns into `st-boot-script.sh set-state <A|B>
    good`. That is the one place a trial is accepted: FWU metadata →
    `A` (Accepted), `bootcmd`/`altbootcmd` resynced to the running bank,
    bootcount disarmed. If the trial bank never gets that far, U-Boot's
    bootcount falls back to the other bank after `bootlimit` attempts
-   (§2.5). Nothing currently hooks application-level health checks into
-   `boot-complete.target`, so "good" today means "reached
-   `multi-user.target`".
+   (§2.5). "Good" means "reached `multi-user.target`". Stock
+   `boot-complete.target` only follows `sysinit.target`, so without the
+   drop-in a trial bank was accepted about 25 s into boot even when a unit
+   then hung the boot for good. A boot that hangs before
+   `multi-user.target` keeps systemd alive and feeding the watchdog, so
+   `cargt-rauc-deadline.timer` covers it: 10 min after boot,
+   `st-boot-script.sh deadline` reboots if the running bank is still on
+   trial and `rauc-mark-good` hasn't run, and U-Boot counts that as a
+   failed boot. A bank U-Boot can't boot at all (no kernel, broken
+   `extlinux.conf`) is covered by the `;reset` at the end of the
+   `bootcmd`/`altbootcmd` that `st-boot-script.sh` writes: without it
+   `bootcmd_stm32mp` returns to the `STM32MP>` prompt, which keeps
+   servicing the watchdog, so the board never resets and bootcount never
+   advances.
 
 ### 2.3 Update flow (what `rauc install` actually does)
 
@@ -283,8 +299,9 @@ interactive prompt with no recovery attempt.
   | `get-primary` | `rauc status`, D-Bus | Prints the bank the next boot lands on: `bootcmd`'s bank, or `altbootcmd`'s if bootcount is already past `bootlimit`. |
   | `get-state X` | `rauc status`, D-Bus, and the status fetch inside `mark-good` | Prints `bad` if X is in `rauc_bad`, or X is `bootcmd`'s bank, not running, and its trial is exhausted; otherwise `good`. No writes. |
   | `set-primary X` | `rauc install` after writing; `rauc status mark-active` | `bootcmd`→X, `altbootcmd`→other, `bootlimit=3`, `bootcount=0`, `upgrade_available=1` (0 if X is the running bank), removes X from `rauc_bad`. If X isn't running, it also puts X's FIP into FWU trial, as long as X's bootfs already says `rauc.slot=X`. That's always true for `mark-active`. During `rauc install` into B the bootfs isn't patched yet, so `post-install.sh` arms the trial instead. If X is the running bank (`mark-active booted`), it FWU-accepts X, which cancels a pending trial of the other bank (unless TF-A is already running the other bank's FIP). It refuses a bank with no ext4 rootfs. If TF-A's FIP trial counter is at 1 it defers instead (see below). It writes U-Boot's env before the FWU metadata, so TF-A never trials a FIP whose rootfs U-Boot won't boot; if the metadata write fails it points U-Boot back at the running bank. |
-  | `set-state X good` | `rauc status mark-good` (`rauc-mark-good.service`) | X running: FWU-accept X, resync `bootcmd`/`altbootcmd` to X, disarm; if we got here by fallback (trial exhausted), also adds the failed bank to `rauc_bad`. If an install into the other bank is pending and not yet booted, only clears X's bad mark (a manual `mark-good` before the reboot doesn't cancel the update). X not running: only clears X's bad mark. |
+  | `set-state X good` | `rauc status mark-good` (`rauc-mark-good.service`) | X running: FWU-accept X, resync `bootcmd`/`altbootcmd` to X, disarm; if we got here by fallback (trial exhausted), also adds the failed bank to `rauc_bad`. If TF-A ran the trial bank's FIP but U-Boot booted X (the trial bank's bootfs had no kernel and the distro scan fell through to X's bootfs), that also counts as a failed trial, but only while a trial is armed (`upgrade_available=1`) and X is not in `rauc_bad`. The same picture on a committed board (the accepted bank's bootfs became unbootable) changes nothing: mark-good fails, leaving the FWU metadata and `rauc_bad` alone, so it never accepts a FIP without a TF-A trial or clears a bad mark it didn't set. `rauc install` is refused in that state too; repair needs a reflash. If an install into the other bank is pending and not yet booted, only clears X's bad mark (a manual `mark-good` before the reboot doesn't cancel the update). X not running: only clears X's bad mark. |
   | `set-state X bad` | `rauc install` (target, before writing); `rauc status mark-bad` | X not running: adds X to `rauc_bad`, re-baselines on the running bank (cancels a pending boot into X). Refused while TF-A is running X's FIP under the running rootfs (a FIP fallback not yet rebooted out of), since re-baselining would accept the FIP that just failed: reboot, then install. X running: switches to the other bank (FWU-accepted, no trial) — refused if the other bank is in `rauc_bad` or has no ext4 superblock on its rootfs (e.g. the empty `-b` bank of a freshly flashed board). |
+  | `deadline` | `cargt-rauc-deadline.timer`, 10 min after every boot | If `upgrade_available=1`, `bootcmd` names the running bank (it is the one on trial) and `rauc-mark-good` is not active, reboots so U-Boot counts a failed trial boot. Otherwise does nothing. |
   | `arm-pending` | `cargt-rauc-arm-pending.service`, after `rauc-mark-good` on every boot | Finishes a deferred install: if `cargt_arm_pending` names a bank, TF-A booted the running bank's own FIP and its counter is above 1, FWU-trial the pending bank (as `post-install.sh` would have), arm U-Boot's trial and reboot. Cancels it if the bank is running, bad or empty. |
 
   **Deferred arm.** TF-A BL2 decrements its FIP trial counter (TAMP
@@ -564,6 +581,7 @@ RAUC A/B OTA update cycle confirmed working on the SD card.
 | `recipes-bsp/u-boot/u-boot-stm32mp/0006-stm32mpu-update-env-to-support-boot-A-B.patch` | Adds `altboot`/`altbootcmd` env vars to the stm32mp defconfig (ported from ST's `meta-st-ota`) |
 | `recipes-bsp/u-boot/u-boot-stm32mp/0007-enable-bootcount-env-for-ab-rollback-safety.patch` | Disables the (confirmed-inert) `CONFIG_FWU_MULTI_BANK_UPDATE`, enables `CONFIG_BOOTCOUNT_LIMIT`/`CONFIG_BOOTCOUNT_ENV` — the actual rollback-safety mechanism (§2.5) |
 | `recipes-bsp/u-boot/u-boot-stm32mp/0008-reset-distro_bootpart-around-scan_dev_for_boot_part.patch` | Fixes the autoboot partition-scan drift bug (§3.7) — clears `distro_bootpart` before and after `scan_dev_for_boot_part`'s loop |
+| `recipes-bsp/u-boot/u-boot-stm32mp/0010-stm32mp25-default-env-boots-the-bank-TF-A-booted.patch` | Default-env `bootcmd` (`cargt_bootsel`): boot the bank TF-A booted, from the TAMP FWU boot index, and reset after a failed boot (§2.4) |
 | `recipes-bsp/trusted-firmware-a/tf-a-stm32mp/0002-add-logs-for-demo-purpose.patch` | NOTICE-level bank-selection logging, for visibility during bring-up (drop for production) |
 | `recipes-bsp/u-boot/libubootenv/<machine>/fw_env.config` | A/B machines point at `/run/cargt-part/u-boot-env`, not `/dev/disk/by-partlabel/u-boot-env` (§2.4); other machines keep by-partlabel |
 | `recipes-kernel/linux/linux-stm32mp/6.6/cargt_rauc_kernel_config_mods.config` | `CONFIG_BLK_DEV_LOOP`, `CONFIG_SQUASHFS`, `CONFIG_MD`, `CONFIG_BLK_DEV_DM`, `CONFIG_BLK_DEV_NBD`, `CONFIG_DM_VERITY`, `CONFIG_CRYPTO_SHA256` — required for RAUC's dm-verity bundle format |

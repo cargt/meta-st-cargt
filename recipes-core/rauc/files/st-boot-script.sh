@@ -15,9 +15,10 @@
 #                       post-install handler runs)
 #   rauc status       : get-primary, get-state A, get-state B (read-only)
 #   rauc status mark-good (rauc-mark-good.service, after
-#   boot-complete.target) : set-state <booted> good
+#   multi-user.target via rauc-mark-good-cargt.conf) : set-state <booted> good
 #   rauc status mark-bad [booted|other] : set-state <slot> bad
 #   cargt-rauc-arm-pending.service (after rauc-mark-good) : arm-pending
+#   cargt-rauc-deadline.timer (10 min after boot) : deadline
 #
 # get-primary/get-state MUST stay free of side effects: any status query
 # (rauc status, D-Bus GetSlotStatus from an update agent, and even the
@@ -51,10 +52,17 @@ BOOTLIMIT=3
 PART_PREFIX=/run/cargt-part
 UPDATE_METADATA=/usr/lib/fwu/update_metadata.sh
 
+# bootcmd_stm32mp returns to the U-Boot prompt when the bank can't be booted
+# (no kernel, bad extlinux.conf), and U-Boot keeps servicing the watchdog at
+# the prompt, so the board would sit there for good: bootcount only counts
+# resets. "reset" after it makes a failed boot count as one, so U-Boot falls
+# back to altbootcmd after bootlimit tries. If both banks are unbootable the
+# board resets in a loop instead of stopping at the prompt; type "stop" at
+# the autoboot prompt to get a console.
 bootcmd_for() {
     case "$1" in
-        A) echo "echo 'Boot A';setenv altboot 0;run bootcmd_stm32mp" ;;
-        B) echo "echo 'Boot B';setenv altboot 1;run bootcmd_stm32mp" ;;
+        A) echo "echo 'Boot A';setenv altboot 0;run bootcmd_stm32mp;reset" ;;
+        B) echo "echo 'Boot B';setenv altboot 1;run bootcmd_stm32mp;reset" ;;
     esac
 }
 
@@ -374,6 +382,21 @@ EOF
     fi
     ;;
 
+deadline)
+    # cargt-rauc-deadline.timer, 10 min after every boot: reboot a trial
+    # boot that never got as far as rauc-mark-good (a unit hung the boot
+    # before multi-user.target), so U-Boot counts it as a failed boot and
+    # falls back to the other bank after bootlimit boots. The kernel and
+    # hardware watchdogs don't catch this: systemd is alive and feeding
+    # them. Does nothing unless the running bank is the one on trial.
+    [ "$(getenv upgrade_available)" = "1" ] || exit 0
+    [ "$(bootcmd_bootname)" = "$current" ] || exit 0
+    systemctl -q is-active rauc-mark-good.service && exit 0
+    echo "deadline: bank $current was not marked good in time (trial boot $(getenv bootcount)/$(getenv bootlimit)); rebooting" >&2
+    systemctl stop weston-graphical-session.service 2> /dev/null
+    systemctl --force reboot
+    ;;
+
 arm-pending)
     # cargt-rauc-arm-pending.service, after rauc-mark-good on every boot:
     # finish an update set-primary deferred. On this boot TF-A ran the
@@ -429,17 +452,47 @@ set-state)
             # the other one failed - in the latter case, record the failed
             # bank as bad before the trial counters that prove it are reset.
             fip=$(booted_fip_bank)
+            failed_trial=
             if [ -z "$fip" ]; then
                 echo "warning: can't read the booted FIP bank from TAMP, assuming $current" >&2
-            elif [ "$fip" != "$current" ] && [ "$(bootcmd_bootname)" = "$fip" ] && trial_exhausted; then
-                # U-Boot's bootcount gave up on the trial bank: TF-A ran that
-                # bank's FIP fine, but its rootfs never reached mark-good, so
-                # U-Boot fell back to our rootfs via altbootcmd. That is a
-                # failed trial of bank $fip, not a failed FIP $current. The
-                # code below handles it like any fallback: mark $fip bad and
-                # re-accept $current, FWU metadata included, so TF-A returns
-                # to this bank's FIP on the next boot.
-                echo "bank $fip failed its trial boot: U-Boot fell back to rootfs $current while TF-A ran FIP $fip" >&2
+            elif [ "$fip" != "$current" ] && [ "$(bootcmd_bootname)" = "$fip" ] &&
+                 [ "$(getenv upgrade_available)" = "1" ] && ! is_marked_bad "$current"; then
+                # A trial of bank $fip is armed and TF-A ran its FIP, but
+                # U-Boot ended up booting our rootfs instead: bank $fip's own
+                # bootfs/rootfs could not be booted. Either its bootcount ran
+                # out and U-Boot ran altbootcmd, or - before that -
+                # bootcmd_stm32mp found no kernel on bootfs-$fip and its
+                # distro scan fell through to our bootfs on the next
+                # partition (seen with a bundle whose bootfs has no Image.gz:
+                # bootcount 1, upgrade_available still 1). Both are a failed
+                # trial of bank $fip, not a failed FIP $current: mark $fip bad
+                # and re-accept $current, FWU metadata included, so TF-A
+                # returns to this bank's FIP on the next boot. $current is
+                # the bank the trial started from (altbootcmd), so it is
+                # known good: re-accepting it never clears a bad mark.
+                echo "bank $fip failed its trial boot: U-Boot booted rootfs $current while TF-A ran FIP $fip" >&2
+                failed_trial=$fip
+            elif [ "$fip" != "$current" ] && [ "$(bootcmd_bootname)" = "$fip" ]; then
+                # Same picture with no trial armed (or with $current marked
+                # bad): bank $fip is the accepted one and its FIP ran, but its
+                # bootfs could not be booted and the distro scan fell through
+                # to rootfs $current. That is not a trial result, so change
+                # nothing: re-accepting $current would put FIP $current in
+                # the FWU metadata without a TF-A trial, and clear a bad mark
+                # it may carry from a FIP that failed one. Report it and fail
+                # mark-good. The board keeps running rootfs $current, but
+                # rauc install refuses to write $fip while TF-A runs its FIP
+                # (set-state ... bad below), so repairing it needs a reflash
+                # or a manual set-state by someone who knows FIP $current is
+                # sound.
+                echo "bootcmd names bank $fip and TF-A ran its FIP, but its bootfs could not be booted: U-Boot fell through to rootfs $current" >&2
+                if is_marked_bad "$current"; then
+                    why="bank $current is marked bad"
+                else
+                    why="no trial of bank $fip is armed"
+                fi
+                echo "$why; leaving the FWU metadata and bad marks alone" >&2
+                exit 1
             elif [ "$fip" != "$current" ]; then
                 # TF-A rejected this bank's FIP and booted the other bank's
                 # firmware under our rootfs. Never accept a FIP that didn't
@@ -454,7 +507,12 @@ set-state)
                 exit 1
             fi
             bad=$(bad_list del "$bank")
-            if [ "$(getenv upgrade_available)" = "1" ] && [ "$(bootcmd_bootname)" != "$current" ]; then
+            if [ -n "$failed_trial" ]; then
+                case " $bad " in
+                    *" $failed_trial "*) ;;
+                    *) bad="$bad $failed_trial" ;;
+                esac
+            elif [ "$(getenv upgrade_available)" = "1" ] && [ "$(bootcmd_bootname)" != "$current" ]; then
                 if ! trial_exhausted; then
                     # An install into the other bank is pending and hasn't
                     # been booted yet (mark-good run by hand before the
