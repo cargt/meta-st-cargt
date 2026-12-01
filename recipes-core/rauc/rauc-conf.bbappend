@@ -41,8 +41,10 @@ FILES:${PN} += "${libdir}/rauc"
 
 # st-boot-script.sh is #!/bin/bash, post-install.sh is #!/usr/bin/env
 # python3 - neither interpreter is otherwise pulled in by this recipe's own
-# RDEPENDS.
-RDEPENDS:${PN} += "${@'bash python3-core' if d.getVar('CARGT_RAUC_AB') == '1' else ''}"
+# RDEPENDS. post-install.sh also imports ctypes (python3-ctypes) and
+# fileinput (python3-misc), and st-boot-script.sh reads bytes with
+# hexdump -e: a slim image without them half-installs a bundle.
+RDEPENDS:${PN} += "${@'bash python3-core python3-ctypes python3-misc util-linux-hexdump' if d.getVar('CARGT_RAUC_AB') == '1' else ''}"
 
 # Per-machine content.
 PACKAGE_ARCH = "${MACHINE_ARCH}"

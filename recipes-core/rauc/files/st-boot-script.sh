@@ -108,7 +108,7 @@ fwu_info_byte() {
             */"$TAMP_NVRAM_NODE") ;;
             *) continue ;;
         esac
-        dd if="$d/nvmem" bs=4 skip=$FWU_INFO_BKPREG count=1 2>/dev/null | od -An -tu1 | awk '{print $1}'
+        dd if="$d/nvmem" bs=4 skip=$FWU_INFO_BKPREG count=1 2>/dev/null | hexdump -n 1 -v -e '1/1 "%u"'
         return
     done
 }
@@ -201,7 +201,7 @@ setenv_atomic() {
 bank_has_rootfs() {
     local dev magic
     dev="$PART_PREFIX/rootfs-$(echo "$1" | tr 'AB' 'ab')"
-    magic=$(dd if="$dev" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')
+    magic=$(dd if="$dev" bs=1 skip=1080 count=2 2>/dev/null | hexdump -v -e '1/1 "%02x"')
     [ "$magic" = "53ef" ]
 }
 
